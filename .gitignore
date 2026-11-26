@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 carpool.sqlite3
 carpool.sqlite3-*
+carpool.sqlite3.bak*
 .env
 secret_key.txt
 *.ics
