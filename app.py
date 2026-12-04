@@ -312,6 +312,15 @@ def format_rides(value, sign=False):
     return prefix + f'{float(value):.1f}'.replace('.', ',')
 
 
+@app.template_filter('points')
+def format_points(value):
+    """+1,5 / −0,75 / 0: punten met teken en hooguit twee decimalen."""
+    value = Fraction(value)
+    prefix = '+' if value > 0 else '−' if value < 0 else ''
+    text = f'{float(abs(value)):.2f}'.rstrip('0').rstrip('.')
+    return prefix + text.replace('.', ',')
+
+
 @app.after_request
 def security_headers(resp):
     nonce = g.get('csp_nonce', '')
@@ -396,41 +405,52 @@ def ride_history():
 
 
 class Ledger:
-    """Eerlijk aandeel: elke rit wordt gedeeld door iedereen die meegaat.
-
-    Gaan er drie mensen, dan is ieders aandeel ⅓ rit; met z'n tweeën ½ rit. De chauffeur
-    rijdt 1 rit. `balance` = gereden min aandeel: negatief betekent dat iemand achterloopt.
-    Van wie er die dag gaat, rijdt degene die het verst achterloopt. Rijden kost evenveel
-    moeite met één of twee meerijders, dus een volle auto telt niet zwaarder.
-    Simulatie (2000 dagen, wisselende aanwezigheid): iedereen blijft binnen 1 rit van zijn
-    eerlijke aandeel.
+    """Punten: de chauffeur krijgt ½ punt per persoon in de auto (met z'n tweeën 1 punt,
+    met z'n drieën 1½ punt). De meerijders leveren samen precies die punten in (met z'n
+    tweeën 1 punt, met z'n drieën ieder ¾). Ritten tellen dus alleen tussen wie meeging:
+    rijden twee collega's samen, dan verandert er voor de derde niets.
+    Van wie er die dag gaat, rijdt degene met de minste punten, maar nooit twee keer
+    achter elkaar: wie de vorige rit reed, slaat de volgende over (als er iemand anders meegaat).
+    Simulatie (2000 dagen, wisselende aanwezigheid): niemand rijdt twee keer achter elkaar
+    en de punten blijven binnen ±4,5.
     """
 
     def __init__(self, users):
         self.drives = {u['id']: 0 for u in users}
         self.rides_along = {u['id']: 0 for u in users}
-        self.share = {u['id']: Fraction(0) for u in users}
+        self.points = {u['id']: Fraction(0) for u in users}
         self.last = {u['id']: '0000-00-00' for u in users}
+        self.prev_driver = None   # chauffeur van de vorige rit (met minstens één meerijder)
+
+    def note_driver(self, driver, passengers):
+        """Onthoud wie de vorige rit reed; alleen gereden telt niet als carpoolrit."""
+        if any(p != driver for p in passengers):
+            self.prev_driver = driver
 
     @property
     def balance(self):
-        return {u: self.drives[u] - self.share[u] for u in self.drives}
+        return dict(self.points)
 
     def add(self, iso, driver, passengers):
+        self.note_driver(driver, passengers)
         passengers = [p for p in passengers if p != driver and p in self.drives]
-        group = passengers + ([driver] if driver in self.drives else [])
-        for u in group:
-            self.share[u] += Fraction(1, len(group))
         if driver in self.drives:
             self.drives[driver] += 1
             self.last[driver] = iso
+            if passengers:   # alleen gereden telt niet
+                earned = Fraction(len(passengers) + 1, 2)
+                self.points[driver] += earned
+                for p in passengers:
+                    self.points[p] -= earned / len(passengers)
         for p in passengers:
             self.rides_along[p] += 1
 
     def pick(self, present):
-        # Wie het verst achterloopt eerst; bij gelijkstand wie het langst niet reed, daarna minst gereden.
-        return min(present, key=lambda u: (self.drives[u['id']] - self.share[u['id']], self.last[u['id']],
-                                           self.drives[u['id']], u['id']))['id']
+        # Nooit twee keer achter elkaar: wie de vorige rit reed, valt af als er een ander is.
+        candidates = [u for u in present if u['id'] != self.prev_driver] or present
+        # Minste punten eerst; bij gelijkstand wie het langst niet reed, daarna minst gereden.
+        return min(candidates, key=lambda u: (self.points[u['id']], self.last[u['id']],
+                                              self.drives[u['id']], u['id']))['id']
 
 
 def plan_for(end):
@@ -472,9 +492,12 @@ def plan_for(end):
                 info['passengers'] = [by_id[p] for p in ride['passengers'] if p in by_id]
                 if iso >= since:
                     ledger.add(iso, ride['driver'], ride['passengers'])
-                elif ride['driver'] in ledger.last:
-                    # Telt niet mee voor de stand, maar wel voor 'wie reed het langst geleden'.
-                    ledger.last[ride['driver']] = iso
+                else:
+                    # Telt niet mee voor de stand, maar wel voor 'wie reed het langst geleden'
+                    # en 'wie reed de vorige rit'.
+                    ledger.note_driver(ride['driver'], ride['passengers'])
+                    if ride['driver'] in ledger.last:
+                        ledger.last[ride['driver']] = iso
             else:
                 # Gaat er maar één persoon, dan is er geen carpool: geen chauffeur, telt niet mee.
                 info['solo'] = len(present) == 1

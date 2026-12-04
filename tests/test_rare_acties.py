@@ -6,6 +6,7 @@ Gebruikt een tijdelijke database; de echte carpool.sqlite3 wordt niet aangeraakt
 import os
 import sys
 import tempfile
+from fractions import Fraction
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -242,7 +243,7 @@ def test_chauffeur_ook_als_meerijder_aangevinkt():
     with A.app.test_request_context():
         L = A.stats()
     from fractions import Fraction
-    assert L.balance == {1: -Fraction(1, 3), 2: Fraction(2, 3), 3: -Fraction(1, 3)}
+    assert L.balance == {1: -Fraction(3, 4), 2: Fraction(3, 2), 3: -Fraction(3, 4)}
     assert L.drives[2] == 1 and L.rides_along == {1: 1, 2: 0, 3: 1}
 
 
@@ -255,32 +256,71 @@ def test_alleen_gereden_telt_niet():
     assert L.balance == {1: 0, 2: 0, 3: 0} and L.drives[2] == 1
 
 
-def test_niemand_rijdt_twee_keer_voor_een_afwezige():
-    """Bas reed Anna en Chris. Daarna gaan alleen Bas en Chris, twee keer:
-    Chris rijdt één keer, de tweede keer is Bas weer aan de beurt."""
+def test_ritten_met_zn_tweeen_raken_de_derde_niet():
+    """Bas en Chris rijden vaak samen, Anna is er niet: Anna's punten blijven gelijk,
+    en met z'n drieën moet Anna niet vaker rijden omdat de anderen vaker gingen."""
     users = [{'id': 1}, {'id': 2}, {'id': 3}]
     L = A.Ledger(users)
-    L.add('2026-01-01', 2, [1, 3])
-    two = [{'id': 2}, {'id': 3}]
-    first = L.pick(two)
-    assert first == 3
-    L.add('2026-01-05', first, [2])
-    assert L.pick(two) == 2, 'Chris hoeft niet voor Anna bij te rijden'
-    L.add('2026-01-08', 2, [3])
-    assert L.pick(users) == 1, 'met iedereen erbij is Anna aan de beurt'
+    L.add('2026-01-01', 1, [2, 3])                 # Anna rijdt met z'n drieën: +1½
+    for i, driver in enumerate([2, 3, 2, 3]):      # vier keer Bas en Chris samen
+        L.add(f'2026-01-0{i + 2}', driver, [3 if driver == 2 else 2])
+    assert L.points[1] == Fraction(3, 2), 'Anna merkt niets van ritten zonder haar'
+    assert L.pick(users) != 1, 'met iedereen erbij is Anna niet aan de beurt'
 
 
-def test_volle_auto_telt_niet_zwaarder():
-    """De situatie van Laura: Bas reed met z'n drieën, Chris met z'n tweeën (alleen Bas mee),
-    Anna met z'n drieën. Daarna is Bas aan de beurt, niet nog een keer Chris."""
+def test_volle_auto_telt_zwaarder():
+    """Rijden met z'n drieën levert 1½ punt op, met z'n tweeën 1 punt.
+    Meerijders leveren samen precies in wat de chauffeur krijgt."""
     users = [{'id': 1}, {'id': 2}, {'id': 3}]
     L = A.Ledger(users)
-    L.add('2026-01-01', 2, [1, 3])   # Bas
-    L.add('2026-01-05', 3, [2])      # Chris, met z'n tweeën
-    L.add('2026-01-12', 1, [2, 3])   # Anna
-    assert L.pick(users) == 2, 'Bas reed het langst geleden en staat even ver achter als Chris'
-    L.add('2026-01-15', 2, [1, 3])
-    assert L.pick(users) == 3
+    L.add('2026-01-01', 2, [1, 3])   # Bas met z'n drieën
+    assert L.points == {1: -Fraction(3, 4), 2: Fraction(3, 2), 3: -Fraction(3, 4)}
+    L.add('2026-01-05', 3, [2])      # Chris met z'n tweeën (alleen Bas mee)
+    assert L.points == {1: -Fraction(3, 4), 2: Fraction(1, 2), 3: Fraction(1, 4)}
+    L.add('2026-01-12', 1, [2, 3])   # Anna met z'n drieën
+    assert sum(L.points.values()) == 0
+    assert L.pick(users) == 3, 'Chris heeft nu de minste punten'
+
+
+def test_nooit_twee_keer_achter_elkaar():
+    """Ook met de minste punten rijdt wie de vorige rit reed niet meteen weer."""
+    users = [{'id': 1}, {'id': 2}, {'id': 3}]
+    L = A.Ledger(users)
+    L.points = {1: Fraction(-3), 2: Fraction(0), 3: Fraction(3)}
+    L.add('2026-01-01', 1, [2])                    # Anna reed, staat nog steeds het laagst
+    assert L.pick([{'id': 1}, {'id': 2}]) == 2, 'Anna reed net, nu Bas'
+    assert L.pick(users) == 2
+    L.add('2026-01-02', 3, [3])                    # alleen gereden telt niet als vorige rit
+    assert L.pick([{'id': 1}, {'id': 2}]) == 2
+
+
+def test_planning_nooit_twee_keer_achter_elkaar():
+    """Over weken met wisselende aanwezigheid plant de app nooit dezelfde chauffeur twee keer na elkaar."""
+    fresh()
+    import random
+    r = random.Random(1)
+    with A.app.test_request_context():
+        db = A.db()
+        users = [u['id'] for u in A.all_users()]
+        start = A.monday(date.today())
+        for w in range(12):
+            for wd in (0, 3):
+                d = (start + timedelta(weeks=w, days=wd)).isoformat()
+                for u in users:
+                    db.execute('INSERT OR REPLACE INTO attendance (user_id, ride_date, going) VALUES (?,?,?)',
+                               (u, d, 1 if r.random() < 0.7 else 0))
+        db.commit()
+        drivers = [d['driver'] for d in A.plan_for(start + timedelta(weeks=12))
+                   if d['date'] >= date.today() and d['driver']]
+    assert len(drivers) > 5
+    assert all(a != b for a, b in zip(drivers, drivers[1:])), drivers
+
+
+def test_punten_netjes_weergegeven():
+    from fractions import Fraction as F
+    assert A.format_points(F(3, 2)) == '+1,5' and A.format_points(F(-3, 4)) == '−0,75'
+    assert A.format_points(F(0)) == '0' and A.format_points(F(5, 2)) == '+2,5'
+    assert A.format_points(F(-2, 3)) == '−0,67'
 
 
 def test_ritten_netjes_weergegeven():
