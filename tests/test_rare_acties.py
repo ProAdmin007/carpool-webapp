@@ -242,8 +242,8 @@ def test_chauffeur_ook_als_meerijder_aangevinkt():
     c.post(f'/confirm/{PAST}', data={'csrf': tok(c), 'driver': '2', 'passengers': ['2', '1', '1', '3']})
     with A.app.test_request_context():
         L = A.stats()
-    assert L.balance == {1: -1, 2: 2, 3: -1}
-    assert L.drives[2] == 1 and L.carried[2] == 2 and L.rides_along == {1: 1, 2: 0, 3: 1}
+    assert L.drives == {1: 0, 2: 1, 3: 0} and L.rides_along == {1: 1, 2: 0, 3: 1}
+    assert L.went == {1: 1, 2: 1, 3: 1} and L.driven_pct == {1: 0, 2: 100, 3: 0}
 
 
 def test_alleen_gereden_telt_niet():
@@ -252,45 +252,39 @@ def test_alleen_gereden_telt_niet():
     post(c, f'/confirm/{PAST}', driver='2')
     with A.app.test_request_context():
         L = A.stats()
-    assert L.balance == {1: 0, 2: 0, 3: 0} and L.drives[2] == 1
+    assert L.drives == {1: 0, 2: 0, 3: 0} and L.driven_pct == {1: None, 2: None, 3: None}
 
 
-def test_ritten_met_zn_tweeen_raken_de_derde_niet():
-    """Bas en Chris rijden vaak samen, Anna is er niet: Anna's punten blijven gelijk,
-    en met z'n drieën moet Anna niet vaker rijden omdat de anderen vaker gingen."""
+def test_om_de_beurt_ongeacht_aantal_mensen():
+    """Wie het minst vaak reed, is aan de beurt; met z'n tweeën of drieën maakt niet uit."""
     users = [{'id': 1}, {'id': 2}, {'id': 3}]
     L = A.Ledger(users)
-    L.add('2026-01-01', 1, [2, 3])                 # Anna neemt er twee mee: +2
-    for i, driver in enumerate([2, 3, 2, 3]):      # vier keer Bas en Chris samen
-        L.add(f'2026-01-0{i + 2}', driver, [3 if driver == 2 else 2])
-    assert L.points[1] == 2, 'Anna merkt niets van ritten zonder haar'
-    assert L.pick(users) != 1, 'met iedereen erbij is Anna niet aan de beurt'
+    L.add('2026-01-01', 1, [2, 3])                  # Anna met z'n drieën
+    L.add('2026-01-02', 2, [3])                     # Bas met alleen Chris
+    assert L.drives == {1: 1, 2: 1, 3: 0}
+    assert L.pick(users) == 3, 'Chris reed nog niet'
+    L.add('2026-01-05', 3, [1, 2])
+    assert L.pick(users) == 1, 'iedereen 1 keer: wie het langst niet reed'
 
 
-def test_volle_auto_telt_zwaarder():
-    """Neem je iemand mee, dan krijg je 1 punt; meerijden kost 1 punt.
-    Met z'n drieën rijden levert dus 2 punten op, met z'n tweeën 1."""
+def test_niet_mee_dan_gebeurt_er_niets():
     users = [{'id': 1}, {'id': 2}, {'id': 3}]
     L = A.Ledger(users)
-    L.add('2026-01-01', 2, [1, 3])   # Bas met z'n drieën
-    assert L.points == {1: -1, 2: 2, 3: -1}
-    L.add('2026-01-05', 3, [2])      # Chris met z'n tweeën (alleen Bas mee)
-    assert L.points == {1: -1, 2: 1, 3: 0}
-    L.add('2026-01-12', 1, [2, 3])   # Anna met z'n drieën
-    assert L.points == {1: 1, 2: 0, 3: -1} and sum(L.points.values()) == 0
-    assert L.carried == {1: 2, 2: 2, 3: 1}
-    assert L.pick(users) == 3, 'Chris heeft nu de minste punten'
+    for i, driver in enumerate([2, 3, 2, 3]):       # vier keer Bas en Chris samen
+        L.add(f'2026-01-0{i + 1}', driver, [3 if driver == 2 else 2])
+    assert L.drives[1] == 0 and L.went[1] == 0, 'Anna was er niet: niets veranderd'
+    assert L.pick(users) == 1, 'met iedereen erbij is Anna aan de beurt: zij reed nog niet'
 
 
 def test_nooit_twee_keer_achter_elkaar():
-    """Ook met de minste punten rijdt wie de vorige rit reed niet meteen weer."""
+    """Ook als hij het minst vaak reed, rijdt wie de vorige rit reed niet meteen weer."""
     users = [{'id': 1}, {'id': 2}, {'id': 3}]
     L = A.Ledger(users)
-    L.points = {1: -3, 2: 0, 3: 3}
-    L.add('2026-01-01', 1, [2])                    # Anna reed, staat nog steeds het laagst
+    L.drives = {1: 0, 2: 5, 3: 5}
+    L.add('2026-01-01', 1, [2])                     # Anna reed, nog steeds het minst
     assert L.pick([{'id': 1}, {'id': 2}]) == 2, 'Anna reed net, nu Bas'
-    assert L.pick(users) == 2
-    L.add('2026-01-02', 3, [3])                    # alleen gereden telt niet als vorige rit
+    assert L.pick(users) in (2, 3)
+    L.add('2026-01-02', 3, [3])                     # alleen gereden telt niet als vorige rit
     assert L.pick([{'id': 1}, {'id': 2}]) == 2
 
 

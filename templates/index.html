@@ -356,19 +356,18 @@
 <details class="card stats-more">
   <summary>Hoe wordt dit bepaald? <span class="muted">Bekijk de stand</span></summary>
   <table class="scoreboard">
-    <thead><tr><th></th><th>Mensen meegenomen</th><th>Zelf meegereden</th><th>Punten</th></tr></thead>
+    <thead><tr><th></th><th>Gereden</th><th>Keren mee</th><th>Zelf gereden</th></tr></thead>
     <tbody>
-    {% set bal = ledger.balance %}
+    {% set went = ledger.went %}{% set pct = ledger.driven_pct %}
     {% for u in users %}
-      {% set b = bal[u.id] %}
-      <tr><td>{{ u.name }}</td><td>{{ ledger.carried[u.id] }}</td><td>{{ ledger.rides_along[u.id] }}</td><td class="{{ 'pos' if b > 0 else ('neg' if b < 0 else '') }}">{{ b|points }}</td></tr>
+      <tr><td>{{ u.name }}</td><td><strong>{{ ledger.drives[u.id] }}</strong></td><td>{{ went[u.id] }}</td><td>{{ '%d%%'|format(pct[u.id]) if pct[u.id] is not none else '–' }}</td></tr>
     {% endfor %}
     </tbody>
   </table>
   <div class="muted minor how">
-    <p><strong>Neem je iemand mee, dan krijg je 1 punt. Rijd je zelf mee, dan kost dat 1 punt.</strong> Met z'n drieën rijden levert dus 2 punten op, met z'n tweeën 1.</p>
-    <p><strong>Van wie er die dag gaat, rijdt degene met de minste punten, maar nooit twee keer achter elkaar.</strong></p>
-    <p>Ga je niet mee, dan verandert er voor jou niets.{% if since %} Ritten tellen mee vanaf {{ short(since) }}.{% endif %}</p>
+    <p><strong>We rijden om de beurt.</strong> Van wie er die dag gaat, rijdt degene die het minst vaak heeft gereden, maar nooit twee keer achter elkaar.</p>
+    <p>Hoeveel mensen er meegaan maakt niet uit. Ga je niet mee, dan gebeurt er niets.</p>
+    <p><strong>Zelf gereden</strong> laat zien hoe vaak je reed van de keren dat je mee was. Wie minder vaak meegaat, rijdt van die keren vaker.{% if since %} Ritten tellen mee vanaf {{ short(since) }}.{% endif %}</p>
   </div>
 </details>
 {% if saved and saved.total.rides %}

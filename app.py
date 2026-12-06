@@ -412,20 +412,17 @@ def ride_history():
 
 
 class Ledger:
-    """Punten: neem je iemand mee, dan krijg je 1 punt; rijd je zelf mee, dan kost dat 1 punt.
-    Met z'n drieën rijden levert dus 2 punten op, met z'n tweeën 1. Ritten tellen alleen
-    tussen wie meeging: rijden twee collega's samen, dan verandert er voor de derde niets.
-    Van wie er die dag gaat, rijdt degene met de minste punten, maar nooit twee keer
-    achter elkaar: wie de vorige rit reed, slaat de volgende over (als er iemand anders meegaat).
-    Simulatie (1500 dagen, wisselende aanwezigheid en extra dagen met z'n tweeën): niemand
-    rijdt twee keer achter elkaar en de punten blijven binnen ±3.
+    """Om de beurt: van wie er die dag gaat, rijdt degene die het minst vaak heeft gereden,
+    maar nooit twee keer achter elkaar (wie de vorige rit reed, slaat de volgende over als
+    er iemand anders meegaat). Hoeveel mensen er meegaan maakt niet uit, en wie niet meegaat
+    of niet rijdt, daar gebeurt niets mee. Bij gelijkstand rijdt wie het langst niet reed.
+    Gevolg: iedereen rijdt ongeveer even vaak, dus wie minder vaak meegaat, rijdt van die
+    keren naar verhouding vaker. Dat is zichtbaar in de stand (`driven_pct`).
     """
 
     def __init__(self, users):
         self.drives = {u['id']: 0 for u in users}
         self.rides_along = {u['id']: 0 for u in users}
-        self.carried = {u['id']: 0 for u in users}   # aantal mensen meegenomen
-        self.points = {u['id']: 0 for u in users}
         self.last = {u['id']: '0000-00-00' for u in users}
         self.prev_driver = None   # chauffeur van de vorige rit (met minstens één meerijder)
 
@@ -435,28 +432,30 @@ class Ledger:
             self.prev_driver = driver
 
     @property
-    def balance(self):
-        return dict(self.points)
+    def went(self):
+        """Hoe vaak iemand mee was (als chauffeur of als meerijder)."""
+        return {u: self.drives[u] + self.rides_along[u] for u in self.drives}
+
+    @property
+    def driven_pct(self):
+        """Van de keren dat iemand mee was: hoe vaak reed hij zelf, in procenten."""
+        return {u: round(100 * self.drives[u] / n) if n else None for u, n in self.went.items()}
 
     def add(self, iso, driver, passengers):
         self.note_driver(driver, passengers)
         passengers = [p for p in passengers if p != driver and p in self.drives]
-        if driver in self.drives:
-            self.drives[driver] += 1
-            self.last[driver] = iso
-            self.carried[driver] += len(passengers)
-            self.points[driver] += len(passengers)   # alleen gereden levert niets op
+        if not passengers or driver not in self.drives:
+            return   # alleen gereden is geen carpoolrit: telt niet mee
+        self.drives[driver] += 1
+        self.last[driver] = iso
         for p in passengers:
             self.rides_along[p] += 1
-            if driver in self.drives:
-                self.points[p] -= 1
 
     def pick(self, present):
         # Nooit twee keer achter elkaar: wie de vorige rit reed, valt af als er een ander is.
         candidates = [u for u in present if u['id'] != self.prev_driver] or present
-        # Minste punten eerst; bij gelijkstand wie het langst niet reed, daarna minst gereden.
-        return min(candidates, key=lambda u: (self.points[u['id']], self.last[u['id']],
-                                              self.drives[u['id']], u['id']))['id']
+        # Minst vaak gereden eerst; bij gelijkstand wie het langst niet reed.
+        return min(candidates, key=lambda u: (self.drives[u['id']], self.last[u['id']], u['id']))['id']
 
 
 def plan_for(end):
