@@ -66,6 +66,10 @@ table.scoreboard{border-collapse:collapse;font-size:13px}
 .stats-more table{margin-top:14px}
 .stats-more .how{margin-top:12px}
 .stats-more .how p{margin:0 0 6px}
+.savings{margin-top:14px;padding:16px 24px}
+.savings h2{font-size:16px;margin:0 0 6px}
+.savings .savings-total{color:var(--text);margin:0 0 10px}
+.savings .savings-total strong{color:var(--accent-text)}
 /* Extra dag: duidelijke knop bovenaan, klapt open tot een klein formulier */
 .extra-day{margin:0 0 12px}
 .extra-day summary{list-style:none;cursor:pointer;display:block;text-align:center;font-weight:750;font-size:14px;color:var(--accent-text);background:var(--surface);border:1.5px solid var(--accent);border-radius:14px;padding:12px 16px}

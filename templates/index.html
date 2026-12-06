@@ -356,23 +356,37 @@
 <details class="card stats-more">
   <summary>Hoe wordt dit bepaald? <span class="muted">Bekijk de stand</span></summary>
   <table class="scoreboard">
-    <thead><tr><th></th><th>Gereden</th><th>Meegereden</th><th>Punten</th></tr></thead>
+    <thead><tr><th></th><th>Mensen meegenomen</th><th>Zelf meegereden</th><th>Punten</th></tr></thead>
     <tbody>
     {% set bal = ledger.balance %}
     {% for u in users %}
       {% set b = bal[u.id] %}
-      <tr><td>{{ u.name }}</td><td>{{ ledger.drives[u.id] }}</td><td>{{ ledger.rides_along[u.id] }}</td><td class="{{ 'pos' if b > 0 else ('neg' if b < 0 else '') }}">{{ b|points }}</td></tr>
+      <tr><td>{{ u.name }}</td><td>{{ ledger.carried[u.id] }}</td><td>{{ ledger.rides_along[u.id] }}</td><td class="{{ 'pos' if b > 0 else ('neg' if b < 0 else '') }}">{{ b|points }}</td></tr>
     {% endfor %}
     </tbody>
   </table>
   <div class="muted minor how">
-    <p><strong>Rijden levert punten op.</strong> Rijd je met z'n tweeën, dan krijg je 1 punt. Rijd je met z'n drieën, dan krijg je 1½ punt.</p>
-    <p><strong>Meerijden kost punten.</strong> Met z'n tweeën gaat er bij de meerijder 1 punt af. Met z'n drieën gaat er bij elke meerijder ¾ punt af.</p>
-    <p>Van wie er die dag meegaat, rijdt degene met de <strong>minste punten</strong>. Ga je niet mee, dan verandert er voor jou niets: rijden twee collega's samen, dan telt dat alleen tussen hen.</p>
-    <p><strong>Nooit twee keer achter elkaar:</strong> wie de vorige rit reed, is de volgende rit niet aan de beurt, ook niet met de minste punten. Dat trekt later vanzelf weer bij.</p>
-    {% if since %}<p>Ritten tellen mee vanaf {{ short(since) }}.</p>{% endif %}
+    <p><strong>Neem je iemand mee, dan krijg je 1 punt. Rijd je zelf mee, dan kost dat 1 punt.</strong> Met z'n drieën rijden levert dus 2 punten op, met z'n tweeën 1.</p>
+    <p><strong>Van wie er die dag gaat, rijdt degene met de minste punten, maar nooit twee keer achter elkaar.</strong></p>
+    <p>Ga je niet mee, dan verandert er voor jou niets.{% if since %} Ritten tellen mee vanaf {{ short(since) }}.{% endif %}</p>
   </div>
 </details>
+{% if saved and saved.total.rides %}
+<section class="card savings">
+  <h2>🌱 Samen bespaard</h2>
+  <p class="savings-total"><strong>{{ saved.total.co2|nl }} kg CO₂</strong> · {{ saved.total.liters|nl }} liter benzine · {{ saved.total.km|nl }} km</p>
+  <table class="scoreboard">
+    <thead><tr><th></th><th>Auto thuisgelaten</th><th>Benzine</th><th>CO₂</th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      {% set s = saved.per_user[u.id] %}
+      <tr><td>{{ u.name }}</td><td>{{ s.rides }}×</td><td>{{ s.liters|nl }} l</td><td>{{ s.co2|nl }} kg</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted minor">Elke keer dat je meerijdt, blijft je eigen auto thuis. Uitgaande van {{ saved.km_per_ride|nl }} km per rit (heen en terug), een verbruik van 1 op {{ saved.km_per_liter|nl }} en 2,3 kg CO₂ per liter benzine.{% if since %} Vanaf {{ short(since) }}.{% endif %}</p>
+</section>
+{% endif %}
 <a class="card cal-link" href="{{ url_for('calendar_page') }}"><span>📅</span><span><strong>Ritten in je eigen agenda</strong><br><small class="muted">Google, Outlook of iPhone. Synchroniseert vanzelf.</small></span><span class="cal-arrow">›</span></a>
 <a class="card cal-link" href="{{ url_for('notifications_page') }}"><span>🔔</span><span><strong>Meldingen op je telefoon</strong><br><small class="muted">Weet meteen wanneer jij moet rijden.</small></span><span class="cal-arrow">›</span></a>
 <a class="card cal-link" href="{{ url_for('feedback') }}"><span>💬</span><span><strong>Feedback of een idee?</strong><br><small class="muted">Laat weten wat beter kan.</small></span><span class="cal-arrow">›</span></a>

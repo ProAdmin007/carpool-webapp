@@ -312,11 +312,18 @@ def format_rides(value, sign=False):
     return prefix + f'{float(value):.1f}'.replace('.', ',')
 
 
+@app.template_filter('nl')
+def format_number(value, decimals=0):
+    """1.234 of 12,5: getallen op z'n Nederlands (punt voor duizendtallen, komma voor decimalen)."""
+    text = f'{value:,.{decimals}f}'
+    return text.replace(',', ' ').replace('.', ',').replace(' ', '.')
+
+
 @app.template_filter('points')
-def format_points(value):
-    """+1,5 / −0,75 / 0: punten met teken en hooguit twee decimalen."""
+def format_points(value, sign=True):
+    """+1,5 / −0,75 / 0: punten met hooguit twee decimalen; sign=False laat de + weg."""
     value = Fraction(value)
-    prefix = '+' if value > 0 else '−' if value < 0 else ''
+    prefix = '+' if value > 0 and sign else '−' if value < 0 else ''
     text = f'{float(abs(value)):.2f}'.rstrip('0').rstrip('.')
     return prefix + text.replace('.', ',')
 
@@ -405,20 +412,20 @@ def ride_history():
 
 
 class Ledger:
-    """Punten: de chauffeur krijgt ½ punt per persoon in de auto (met z'n tweeën 1 punt,
-    met z'n drieën 1½ punt). De meerijders leveren samen precies die punten in (met z'n
-    tweeën 1 punt, met z'n drieën ieder ¾). Ritten tellen dus alleen tussen wie meeging:
-    rijden twee collega's samen, dan verandert er voor de derde niets.
+    """Punten: neem je iemand mee, dan krijg je 1 punt; rijd je zelf mee, dan kost dat 1 punt.
+    Met z'n drieën rijden levert dus 2 punten op, met z'n tweeën 1. Ritten tellen alleen
+    tussen wie meeging: rijden twee collega's samen, dan verandert er voor de derde niets.
     Van wie er die dag gaat, rijdt degene met de minste punten, maar nooit twee keer
     achter elkaar: wie de vorige rit reed, slaat de volgende over (als er iemand anders meegaat).
-    Simulatie (2000 dagen, wisselende aanwezigheid): niemand rijdt twee keer achter elkaar
-    en de punten blijven binnen ±4,5.
+    Simulatie (1500 dagen, wisselende aanwezigheid en extra dagen met z'n tweeën): niemand
+    rijdt twee keer achter elkaar en de punten blijven binnen ±3.
     """
 
     def __init__(self, users):
         self.drives = {u['id']: 0 for u in users}
         self.rides_along = {u['id']: 0 for u in users}
-        self.points = {u['id']: Fraction(0) for u in users}
+        self.carried = {u['id']: 0 for u in users}   # aantal mensen meegenomen
+        self.points = {u['id']: 0 for u in users}
         self.last = {u['id']: '0000-00-00' for u in users}
         self.prev_driver = None   # chauffeur van de vorige rit (met minstens één meerijder)
 
@@ -437,13 +444,12 @@ class Ledger:
         if driver in self.drives:
             self.drives[driver] += 1
             self.last[driver] = iso
-            if passengers:   # alleen gereden telt niet
-                earned = Fraction(len(passengers) + 1, 2)
-                self.points[driver] += earned
-                for p in passengers:
-                    self.points[p] -= earned / len(passengers)
+            self.carried[driver] += len(passengers)
+            self.points[driver] += len(passengers)   # alleen gereden levert niets op
         for p in passengers:
             self.rides_along[p] += 1
+            if driver in self.drives:
+                self.points[p] -= 1
 
     def pick(self, present):
         # Nooit twee keer achter elkaar: wie de vorige rit reed, valt af als er een ander is.
@@ -519,6 +525,36 @@ def stats():
     return ledger
 
 
+# --- Besparing ---------------------------------------------------------------------
+# Elke meerijder laat zijn eigen auto thuis: dat scheelt één rit heen en terug.
+CO2_PER_LITER = 2.3   # kg CO2 per liter benzine (directe uitstoot)
+DEFAULT_KM_PER_RIDE = 140
+DEFAULT_KM_PER_LITER = 20
+
+
+def setting_number(key, default):
+    row = db().execute('SELECT value FROM settings WHERE key=?', (key,)).fetchone()
+    try:
+        return float(row['value']) if row else default
+    except ValueError:
+        return default
+
+
+def savings(ledger):
+    """Bespaarde kilometers, liters benzine en kg CO2: per persoon (keren meegereden) en in totaal."""
+    km = setting_number('km_per_ride', DEFAULT_KM_PER_RIDE)
+    per_liter = setting_number('km_per_liter', DEFAULT_KM_PER_LITER)
+    if km <= 0 or per_liter <= 0:
+        return None
+
+    def calc(rides):
+        liters = rides * km / per_liter
+        return {'rides': rides, 'km': rides * km, 'liters': liters, 'co2': liters * CO2_PER_LITER}
+    per_user = {u: calc(n) for u, n in ledger.rides_along.items()}
+    return {'per_user': per_user, 'total': calc(sum(ledger.rides_along.values())),
+            'km_per_ride': km, 'km_per_liter': per_liter}
+
+
 def clean_name(raw):
     return ' '.join(raw.split())  # spaties aan begin/eind en dubbele spaties weg
 
@@ -547,6 +583,7 @@ AUDIT_ACTIONS = {   # actie: (categorie, omschrijving)
     'extra_day_remove': ('Ritten', 'Extra dag verwijderd'),
     'settings_days': ('Instellingen', 'Carpooldagen gewijzigd'),
     'settings_count_from': ('Instellingen', 'Startdatum telling gewijzigd'),
+    'settings_savings': ('Instellingen', 'Afstand en verbruik gewijzigd'),
     'user_add': ('Instellingen', 'Collega toegevoegd'),
     'password_reset': ('Instellingen', 'Wachtwoord van collega gereset'),
     'feedback_sent': ('Feedback', 'Feedback verstuurd'),
@@ -687,11 +724,13 @@ def index():
     set_for_me = [d for d in coming if me in d['set_by']]
     # Nieuwe extra dagen van een ander waarop jij nog niet hebt gereageerd.
     extra_invites = [d for d in coming if d['extra'] and d['extra_by'] != me and me not in d['responses']]
+    ledger = stats()
     return render_template('index.html', days=display, users=users, extra_invites=extra_invites,
                            set_for_me=set_for_me,
                            upcoming_extra=[d for d in coming if d['extra']],
                            max_extra=(today + timedelta(days=365)).isoformat(),
-                           names={u['id']: u['name'] for u in users}, ledger=stats(),
+                           names={u['id']: u['name'] for u in users}, ledger=ledger,
+                           saved=savings(ledger),
                            since=date.fromisoformat(count_from()) if count_from() else None,
                            offset=offset, week_start=start, week_end=end,
                            active=enabled_days(), today=today, short=short,
@@ -987,6 +1026,21 @@ def settings():
             db().commit()
             audit('settings_count_from', fmt(date.fromisoformat(raw)) if raw else 'leeg: alle ritten tellen mee')
             flash('Startdatum voor de telling opgeslagen.' if raw else 'Alle ritten tellen weer mee.', 'success')
+        elif action == 'savings':
+            try:
+                km = float(request.form.get('km_per_ride', '').replace(',', '.'))
+                per_liter = float(request.form.get('km_per_liter', '').replace(',', '.'))
+                if not (0 < km <= 2000 and 1 <= per_liter <= 100):
+                    raise ValueError
+            except ValueError:
+                flash('Vul een afstand (1 tot 2000 km) en een verbruik (1 op 1 tot 1 op 100) in.', 'error')
+                return redirect(url_for('settings'))
+            for key, value in (('km_per_ride', km), ('km_per_liter', per_liter)):
+                db().execute("INSERT INTO settings(key,value) VALUES (?,?) "
+                             "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, f'{value:g}'))
+            db().commit()
+            audit('settings_savings', f'{km:g} km per rit, 1 op {per_liter:g}')
+            flash('Gegevens voor de besparing opgeslagen.', 'success')
         elif action == 'add_user':
             name = clean_name(request.form.get('name', ''))
             pw = request.form.get('password', '')
@@ -1028,6 +1082,8 @@ def settings():
         'ORDER BY f.done, f.id DESC LIMIT 50').fetchall()
     return render_template('settings.html', active=enabled_days(), users=all_users(),
                            count_from=count_from(), today=date.today(), feedback=feedback,
+                           km_per_ride=f"{setting_number('km_per_ride', DEFAULT_KM_PER_RIDE):g}",
+                           km_per_liter=f"{setting_number('km_per_liter', DEFAULT_KM_PER_LITER):g}",
                            fmt_dt=lambda v: datetime.fromisoformat(v).strftime('%d-%m-%Y %H:%M'))
 
 

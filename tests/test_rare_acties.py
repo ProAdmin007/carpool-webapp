@@ -242,9 +242,8 @@ def test_chauffeur_ook_als_meerijder_aangevinkt():
     c.post(f'/confirm/{PAST}', data={'csrf': tok(c), 'driver': '2', 'passengers': ['2', '1', '1', '3']})
     with A.app.test_request_context():
         L = A.stats()
-    from fractions import Fraction
-    assert L.balance == {1: -Fraction(3, 4), 2: Fraction(3, 2), 3: -Fraction(3, 4)}
-    assert L.drives[2] == 1 and L.rides_along == {1: 1, 2: 0, 3: 1}
+    assert L.balance == {1: -1, 2: 2, 3: -1}
+    assert L.drives[2] == 1 and L.carried[2] == 2 and L.rides_along == {1: 1, 2: 0, 3: 1}
 
 
 def test_alleen_gereden_telt_niet():
@@ -261,24 +260,25 @@ def test_ritten_met_zn_tweeen_raken_de_derde_niet():
     en met z'n drieën moet Anna niet vaker rijden omdat de anderen vaker gingen."""
     users = [{'id': 1}, {'id': 2}, {'id': 3}]
     L = A.Ledger(users)
-    L.add('2026-01-01', 1, [2, 3])                 # Anna rijdt met z'n drieën: +1½
+    L.add('2026-01-01', 1, [2, 3])                 # Anna neemt er twee mee: +2
     for i, driver in enumerate([2, 3, 2, 3]):      # vier keer Bas en Chris samen
         L.add(f'2026-01-0{i + 2}', driver, [3 if driver == 2 else 2])
-    assert L.points[1] == Fraction(3, 2), 'Anna merkt niets van ritten zonder haar'
+    assert L.points[1] == 2, 'Anna merkt niets van ritten zonder haar'
     assert L.pick(users) != 1, 'met iedereen erbij is Anna niet aan de beurt'
 
 
 def test_volle_auto_telt_zwaarder():
-    """Rijden met z'n drieën levert 1½ punt op, met z'n tweeën 1 punt.
-    Meerijders leveren samen precies in wat de chauffeur krijgt."""
+    """Neem je iemand mee, dan krijg je 1 punt; meerijden kost 1 punt.
+    Met z'n drieën rijden levert dus 2 punten op, met z'n tweeën 1."""
     users = [{'id': 1}, {'id': 2}, {'id': 3}]
     L = A.Ledger(users)
     L.add('2026-01-01', 2, [1, 3])   # Bas met z'n drieën
-    assert L.points == {1: -Fraction(3, 4), 2: Fraction(3, 2), 3: -Fraction(3, 4)}
+    assert L.points == {1: -1, 2: 2, 3: -1}
     L.add('2026-01-05', 3, [2])      # Chris met z'n tweeën (alleen Bas mee)
-    assert L.points == {1: -Fraction(3, 4), 2: Fraction(1, 2), 3: Fraction(1, 4)}
+    assert L.points == {1: -1, 2: 1, 3: 0}
     L.add('2026-01-12', 1, [2, 3])   # Anna met z'n drieën
-    assert sum(L.points.values()) == 0
+    assert L.points == {1: 1, 2: 0, 3: -1} and sum(L.points.values()) == 0
+    assert L.carried == {1: 2, 2: 2, 3: 1}
     assert L.pick(users) == 3, 'Chris heeft nu de minste punten'
 
 
@@ -286,7 +286,7 @@ def test_nooit_twee_keer_achter_elkaar():
     """Ook met de minste punten rijdt wie de vorige rit reed niet meteen weer."""
     users = [{'id': 1}, {'id': 2}, {'id': 3}]
     L = A.Ledger(users)
-    L.points = {1: Fraction(-3), 2: Fraction(0), 3: Fraction(3)}
+    L.points = {1: -3, 2: 0, 3: 3}
     L.add('2026-01-01', 1, [2])                    # Anna reed, staat nog steeds het laagst
     assert L.pick([{'id': 1}, {'id': 2}]) == 2, 'Anna reed net, nu Bas'
     assert L.pick(users) == 2
@@ -318,9 +318,40 @@ def test_planning_nooit_twee_keer_achter_elkaar():
 
 def test_punten_netjes_weergegeven():
     from fractions import Fraction as F
-    assert A.format_points(F(3, 2)) == '+1,5' and A.format_points(F(-3, 4)) == '−0,75'
-    assert A.format_points(F(0)) == '0' and A.format_points(F(5, 2)) == '+2,5'
-    assert A.format_points(F(-2, 3)) == '−0,67'
+    assert A.format_points(3) == '+3' and A.format_points(-2) == '−2' and A.format_points(0) == '0'
+    assert A.format_points(F(3, 2)) == '+1,5' and A.format_points(F(17, 4), False) == '4,25'
+    assert A.format_number(1234.4) == '1.234' and A.format_number(12.5, 1) == '12,5'
+
+
+def test_besparing_per_persoon_en_totaal():
+    """Elke meerijder laat zijn auto thuis: 140 km bij 1 op 20 = 7 liter = 16,1 kg CO2."""
+    fresh()
+    c, _ = login('Bas')
+    c.post(f'/confirm/{PAST}', data={'csrf': tok(c), 'driver': '2', 'passengers': ['1', '3']})
+    with A.app.test_request_context():
+        s = A.savings(A.stats())
+    assert s['per_user'][1]['liters'] == 7 and round(s['per_user'][1]['co2'], 1) == 16.1
+    assert s['per_user'][2]['rides'] == 0, 'de chauffeur liet zijn auto niet thuis'
+    assert s['total']['km'] == 280 and round(s['total']['co2'], 1) == 32.2
+    page = text(c.get(f'/?week={(A.monday(PAST) - A.monday(date.today())).days // 7}'))
+    assert 'Samen bespaard' in page and '32 kg CO₂' in page
+
+
+def test_besparing_instellen():
+    fresh()
+    c, _ = login('Anna')
+    post(c, '/settings', action='savings', km_per_ride='100', km_per_liter='10')
+    with A.app.test_request_context():
+        assert A.setting_number('km_per_ride', 0) == 100 and A.setting_number('km_per_liter', 0) == 10
+    for bad in (('0', '10'), ('100', 'x'), ('100', '0'), ('99999', '10')):
+        r = post(c, '/settings', action='savings', km_per_ride=bad[0], km_per_liter=bad[1])
+        assert r.status_code in (200, 302)
+    with A.app.test_request_context():
+        assert A.setting_number('km_per_ride', 0) == 100, 'foute invoer verandert niets'
+    b, _ = login('Bas')
+    assert post(b, '/settings', action='savings', km_per_ride='1', km_per_liter='1').status_code in (302, 403)
+    with A.app.test_request_context():
+        assert A.setting_number('km_per_ride', 0) == 100, 'alleen de beheerder mag dit aanpassen'
 
 
 def test_ritten_netjes_weergegeven():
