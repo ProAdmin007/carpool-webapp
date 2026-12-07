@@ -149,9 +149,10 @@
     {% set missing = users|rejectattr('id', 'in', nr.responses.keys()|list)|map(attribute='name')|list %}
     {% if missing %}<span class="muted"> · nog niet ingevuld: {{ missing|join(', ') }}</span>{% endif %}
   </p>
-  {% if weather %}<p class="weather wx-{{ weather.kind }}" title="Verwachting om 8:00 in {{ weather.place }}">
+  {% if weather %}<p class="weather wx-{{ weather.kind }}{% if weather.warning %} wx-warn{% endif %}" title="Verwachting om 8:00 in {{ weather.place }}">
     <span class="wx-fx" aria-hidden="true">{% for _ in range(14) %}<i></i>{% endfor %}</span>
     <span class="weather-icon" aria-hidden="true">{{ weather.emoji }}</span> <strong>{{ weather.temp }}°</strong> {{ weather.text }}{% if weather.rain is not none and weather.rain >= 30 %} · ☔ {{ weather.rain }}% kans op regen{% endif %} <span class="muted">om 8:00</span>
+    {% if weather.warning %}<span class="wx-alert"><strong>{{ weather.warning.icon }} {{ weather.warning.title }}.</strong> {{ weather.warning.tip }}</span>{% endif %}
   </p>{% endif %}
   {% if nr.driver %}<div class="road" aria-hidden="true"><span class="road-car">🚗</span></div>{% endif %}
   {{ why_block(nr) }}
@@ -498,7 +499,8 @@
 </section>
 {% endif %}
 {% set review_season = today.month in (12, 1) %}
-<a class="card cal-link{% if review_season %} year-teaser{% endif %}" href="{{ url_for('year_page') }}"><span>{{ '🎁' if review_season else '📊' }}</span><span><strong>{% if review_season %}Jullie carpooljaar {{ review_year }} staat klaar!{% else %}Jaaroverzicht {{ review_year }}{% endif %}</strong><br><small class="muted">Ritten, kilometers, besparing en wie het vaakst reed.</small></span><span class="cal-arrow">›</span></a>
+{% if travel_on %}<a class="card cal-link" href="{{ url_for('travel_page') }}"><span>💶</span><span><strong>Jouw reiskostenvergoeding</strong><br><small class="muted">Vaste vergoeding, benzine per maand en extra dagen om te declareren. Alleen jij ziet dit.</small></span><span class="cal-arrow">›</span></a>
+{% endif %}<a class="card cal-link{% if review_season %} year-teaser{% endif %}" href="{{ url_for('year_page') }}"><span>{{ '🎁' if review_season else '📊' }}</span><span><strong>{% if review_season %}Jullie carpooljaar {{ review_year }} staat klaar!{% else %}Jaaroverzicht {{ review_year }}{% endif %}</strong><br><small class="muted">Ritten, kilometers, besparing en wie het vaakst reed.</small></span><span class="cal-arrow">›</span></a>
 <a class="card cal-link" href="{{ url_for('calendar_page') }}"><span>📅</span><span><strong>Ritten in je eigen agenda</strong><br><small class="muted">Google, Outlook of iPhone. Synchroniseert vanzelf.</small></span><span class="cal-arrow">›</span></a>
 <a class="card cal-link" href="{{ url_for('notifications_page') }}"><span>🔔</span><span><strong>Meldingen op je telefoon</strong><br><small class="muted">Weet meteen wanneer jij moet rijden.</small></span><span class="cal-arrow">›</span></a>
 <a class="card cal-link" href="{{ url_for('feedback') }}"><span>💬</span><span><strong>Feedback of een idee?</strong><br><small class="muted">Laat weten wat beter kan.</small></span><span class="cal-arrow">›</span></a>

@@ -1,0 +1,79 @@
+{% extends 'base.html' %}{% block content %}
+<a class="back" href="{{ url_for('index') }}">← Terug naar planning</a>
+<h1>Jouw reiskostenvergoeding</h1>
+{% if not rules %}
+<section class="card"><p>De beheerder heeft de reiskostenvergoeding nog niet ingesteld.{% if me.is_admin %} Dat doe je bij <a href="{{ url_for('settings') }}">Instellingen</a>.{% endif %}</p></section>
+{% else %}
+<p class="lead">Een indicatie op basis van wat de app weet. Alleen jij ziet deze pagina.</p>
+
+<section class="card travel-profile">
+  <h2>Jouw gegevens</h2>
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Enkele reisafstand woon-werk (km, zoals HR die berekent)<input type="number" name="km" min="1" max="500" step="0.1" value="{{ '%g'|format(profile.km) if profile else '' }}" required inputmode="decimal"></label>
+    <fieldset class="travel-days"><legend>Vaste kantoordagen</legend>
+      {% for day in weekdays[:5] %}<label class="check"><input type="checkbox" name="days" value="{{ loop.index0 }}" {% if profile and loop.index0 in profile.days %}checked{% endif %}>{{ day }}</label>{% endfor %}
+    </fieldset>
+    <button class="primary">Opslaan</button>
+  </form>
+</section>
+
+{% if profile %}
+<section class="card travel-fixed">
+  <h2>Vaste vergoeding</h2>
+  {% if fixed.below_min %}
+  <p>Bij een enkele reis onder de {{ rules.travel_min_km|nl(0) }} km krijg je geen vergoeding.</p>
+  {% else %}
+  <p class="travel-big">€ {{ fixed.per_month|nl(2) }} <small class="muted">per maand</small></p>
+  <p class="muted minor">{{ profile.days|length }} {{ 'dag' if profile.days|length == 1 else 'dagen' }} per week op kantoor, € {{ fixed.per_day|nl(2) }} per reisdag{% if rules.travel_month_max %}, naar rato van maximaal € {{ rules.travel_month_max|nl(2) }} per maand bij 5 dagen{% endif %}. Het bedrag op je loonstrook is leidend.</p>
+  {% endif %}
+  <p class="muted minor">Ga je <strong>structureel</strong> vaker of minder vaak naar kantoor, of ga je verhuizen? Geef dat door bij HR. Een dag extra of een dag thuis hoeft niet.</p>
+</section>
+{% endif %}
+
+<section class="card travel-month">
+  <div class="travel-nav">
+    <a class="secondary" href="{{ url_for('travel_page', maand=prev) }}" aria-label="Vorige maand">‹</a>
+    <h2>{{ m.label }}</h2>
+    {% if nxt %}<a class="secondary" href="{{ url_for('travel_page', maand=nxt) }}" aria-label="Volgende maand">›</a>{% else %}<span></span>{% endif %}
+  </div>
+  {% if not m.days %}
+  <p class="muted">Deze maand nog geen reisdagen in de app.</p>
+  {% else %}
+  <ul class="travel-list">
+    {% for d in m.days %}
+    <li><span>{{ d.label }}{% if d.extra %} <span class="tag-extra">extra dag</span>{% endif %}</span>
+      <span class="muted">{% if d.role == 'driver' %}🚗 jij reed{% elif d.role == 'passenger' %}🙋 meegereden{% else %}🚙 eigen auto{% endif %}</span></li>
+    {% endfor %}
+  </ul>
+  <div class="travel-sum">
+    <div><span class="muted">Reisdagen</span><strong>{{ m.days|length }}</strong></div>
+    <div><span class="muted">Jouw benzine</span><strong>€ {{ m.fuel|nl(2) }}</strong></div>
+    <div><span class="muted">Alleen rijden had gekost</span><strong>€ {{ m.fuel_alone|nl(2) }}</strong></div>
+    {% if fixed and fixed.per_month %}<div><span class="muted">Vaste vergoeding</span><strong>€ {{ fixed.per_month|nl(2) }}</strong></div>{% endif %}
+  </div>
+  {% if fixed and fixed.per_month %}
+  <p class="travel-net">Je houdt deze maand ongeveer <strong>€ {{ (fixed.per_month - m.fuel)|nl(2) }}</strong> over van je vergoeding{% if m.fuel_alone > m.fuel %}, € {{ (m.fuel_alone - m.fuel)|nl(2) }} meer dan als je alleen was gereden{% endif %}.</p>
+  {% endif %}
+  <p class="muted minor">Benzine: € {{ m.fuel_per_ride|nl(2) }} per rit als jij rijdt (afstand, verbruik en prijs van de besparing). Welk vervoer je gebruikt maakt voor de vergoeding niet uit.</p>
+  {% endif %}
+  {% if m.home %}<p class="muted minor">🏠 Op {{ m.home|length }} vaste kantoordag{{ '' if m.home|length == 1 else 'en' }} werkte je thuis. Incidenteel, dus je vaste vergoeding verandert niet.</p>{% endif %}
+</section>
+
+{% if profile and m.extras %}
+<section class="card travel-extra">
+  <h2>Extra kantoordagen om te declareren</h2>
+  <p>Je ging {{ m.extras|length }} keer naar kantoor op een dag die geen vaste kantoordag is.{% if rules.travel_home_km %} Per dag trek je {{ rules.travel_home_km|nl(1) }} km af: die is al vergoed via de thuiswerkvergoeding.{% endif %}</p>
+  <ul class="travel-list">
+    {% for d in m.extras %}<li><span>{{ d.label }}</span><span>{{ m.extra_km_per_day|nl(1) }} km</span></li>{% endfor %}
+  </ul>
+  <p class="travel-net">Samen <strong>{{ m.extra_km|nl(1) }} km</strong>, ongeveer <strong>€ {{ m.extra_euros|nl(2) }}</strong>.</p>
+  <p class="muted minor">Berekening: 2 × {{ profile.km|nl(1) }} km{% if rules.travel_home_km %} − {{ rules.travel_home_km|nl(1) }} km{% endif %} = {{ m.extra_km_per_day|nl(1) }} km per dag, × € {{ rules.travel_rate|nl(2) }}{% if rules.travel_day_max %}, maximaal € {{ rules.travel_day_max|nl(2) }} per dag{% endif %}. Declareer via het digitale declaratieformulier.</p>
+</section>
+{% endif %}
+
+{% if rules.travel_max_days %}
+<p class="muted minor center">In {{ year }} ging je volgens de app op {{ year_days }} carpooldag{{ '' if year_days == 1 else 'en' }} naar kantoor. Er worden nooit meer dan {{ rules.travel_max_days|nl(0) }} reisdagen per jaar vergoed.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

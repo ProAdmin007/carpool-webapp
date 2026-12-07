@@ -174,7 +174,7 @@ Voorbeeld: Anna rijdt met Bas en Chris. Daarna rijdt Bas of Chris (allebei 0 kee
 
 **Jaaroverzicht:** onderaan de planning staat het **Jaaroverzicht** (in december en januari extra opvallend). Het laat het hele jaar zien: aantal ritten, kilometers, euro's en CO₂, de chauffeur van het jaar, de vaste meerijder, het beste duo, de drukste maand, de langste reeks weken op rij en jouw eigen jaar. Met **Deel ons carpooljaar** deel je een samenvatting, bijvoorbeeld in de groepsapp. Het overzicht telt alle afgeronde ritten van dat jaar met minstens één meerijder, ook die van vóór de startdatum van de telling.
 
-**Weer:** vult de beheerder onder **Instellingen → Weer** de plaats van kantoor in, dan staat bij de volgende rit het weer rond 8:00 uur, en in de melding van de avond ervoor ook. De verwachting komt van [Open-Meteo](https://open-meteo.com) (gratis, zonder account) en wordt een uur bewaard. Is de weerdienst niet bereikbaar, dan toont de app gewoon geen weer.
+**Weer:** vult de beheerder onder **Instellingen → Weer** de plaats van kantoor in, dan staat bij de volgende rit het weer rond 8:00 uur, en in de melding van de avond ervoor ook. Wordt het gevaarlijk weer, dan krijgt de weerregel een opvallend waarschuwingslabel en volgt een melding (zie [Meldingen](#meldingen)). De verwachting komt van [Open-Meteo](https://open-meteo.com) (gratis, zonder account) en wordt een uur bewaard. Is de weerdienst niet bereikbaar, dan toont de app gewoon geen weer.
 
 **Feestdagen:** op Nieuwjaarsdag, Tweede Paasdag, Koningsdag, Hemelvaartsdag, Tweede Pinksterdag en Eerste en Tweede Kerstdag (en Bevrijdingsdag in lustrumjaren) vervalt de vaste carpooldag. In de planning staat dan een klein kaartje met de naam van de feestdag. Toch naar kantoor? Tik op **Toch naar kantoor?**: de dag wordt een extra dag. De beheerder kan dit uitzetten onder **Instellingen → Feestdagen**.
 
@@ -187,6 +187,14 @@ Gaat er op een dag maar één persoon, dan is er geen carpool. De app toont dan 
 Een dag die al voorbij is en niet is afgerond, telt niet mee. Je kunt hem achteraf nog afronden (tot 90 dagen terug).
 
 **Windows, nog makkelijker:** dubbelklik op `start.bat`. Bij de eerste keer installeert die alles automatisch.
+
+**Reiskostenvergoeding:** vult de beheerder onder **Instellingen → Reiskostenvergoeding** de regeling van de werkgever in (tarief per km, minimale afstand, maximum per dag en per maand, maximum aantal reisdagen per jaar en een aftrek per extra kantoordag), dan staat op de planning een link naar **Jouw reiskostenvergoeding**. Daar vult iedere collega de eigen enkele reisafstand en vaste kantoordagen in en ziet per maand:
+
+- een indicatie van de vaste vergoeding (naar rato van het aantal kantoordagen);
+- de reisdagen volgens de app, met wie er reed, de eigen benzinekosten en wat er van de vergoeding overblijft;
+- extra kantoordagen (carpooldagen die geen vaste kantoordag zijn) met het aantal kilometers om te declareren, en vaste kantoordagen waarop je thuiswerkte.
+
+Afstand en kantoordagen ziet alleen de collega zelf; in het auditlog staat alleen dát ze zijn aangepast. Zonder ingevuld tarief staat dit onderdeel uit. De bedragen staan in de database, niet in de code.
 
 ## Ritten in je eigen agenda
 
@@ -204,6 +212,7 @@ Onderaan de planning staat **🔔 Meldingen op je telefoon**. Daar zet je per ap
 - na de rit vanaf 17:30: de vraag wie er gereden heeft, als dat nog niet is ingevuld;
 - als een collega een extra dag toevoegt, of jou aan- of afmeldt voor een dag;
 - als een collega die dag een ruil zoekt;
+- bij slecht weer onderweg (ijzel, sneeuw, gladheid, onweer, windstoten vanaf 75 km/u, dichte mist of zware regen): de avond ervoor vanaf 19:00, of 's ochtends tussen 6:00 en 7:30 als het pas dan slechter wordt. Alleen voor wie die dag meerijdt, één keer per rit;
 - als jullie samen een mijlpaal bereiken.
 
 Wat je zelf aanpast, krijg je niet nog eens als melding. Elke melding wordt maar één keer gestuurd.
@@ -225,8 +234,8 @@ De beheerder vindt onder **Instellingen → 📋 Auditlog bekijken** wie wat hee
 - **Inloggen:** ingelogd, mislukte pogingen (met de naam die werd geprobeerd), blokkades en uitloggen.
 - **Ritten:** rit afgerond (wie reed, wie reed mee), ongedaan gemaakt, niet gereden, ruil gevraagd, ingetrokken of overgenomen.
 - **Aanwezigheid:** Ja/Nee per dag, afgemeld voor een periode.
-- **Instellingen:** carpooldagen, startdatum van de telling, besparing, feestdagen, plaats voor het weer, collega toegevoegd, wachtwoord van een collega gereset.
-- **Account:** eigen wachtwoord gewijzigd, nieuwe agendalink, meldingen aan- of uitgezet, wachtwoord gereset via `reset_wachtwoord.py`.
+- **Instellingen:** carpooldagen, startdatum van de telling, besparing, feestdagen, plaats voor het weer, reiskostenvergoeding, collega toegevoegd, wachtwoord van een collega gereset.
+- **Account:** eigen wachtwoord gewijzigd, nieuwe agendalink, meldingen aan- of uitgezet, gegevens voor de reiskostenvergoeding aangepast, wachtwoord gereset via `reset_wachtwoord.py`.
 - **Feedback:** verstuurd, afgehandeld of heropend.
 
 Per regel worden het IP-adres en het soort apparaat (iPhone, Android, Windows, …) bewaard. Achter Cloudflare komt het IP-adres uit de header `CF-Connecting-IP`. Zie het als een aanwijzing, niet als bewijs. Wachtwoorden worden nooit gelogd. Regels ouder dan 365 dagen worden automatisch verwijderd.

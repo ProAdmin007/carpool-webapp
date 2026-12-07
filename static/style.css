@@ -479,3 +479,30 @@ details[open]>:not(summary){animation:drop .25s ease both}
 .mb-fill.p3{background:#ef6f5e}.mb-fill.p4{background:#b57bea}.mb-fill.p5{background:#2bb596}
 .mb-n{text-align:right;font-weight:800;color:var(--text)}
 @media(max-width:440px){.month-row{grid-template-columns:1fr}.month-name small{display:inline;margin-left:4px}}
+
+/* Waarschuwing bij slecht weer */
+.weather.wx-warn{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--error-text) 55%,transparent);animation:wx-warn 2.4s ease-in-out 3}
+.wx-alert{display:block;margin-top:6px;padding-top:6px;border-top:1px dashed color-mix(in srgb,var(--error-text) 35%,transparent);color:var(--error-text);font-size:13px}
+.wx-alert strong{font-weight:800}
+@keyframes wx-warn{0%,100%{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--error-text) 55%,transparent)}50%{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--error-text) 55%,transparent),0 0 0 5px color-mix(in srgb,var(--error-text) 18%,transparent)}}
+
+/* Reiskostenvergoeding */
+.travel-profile form{display:grid;gap:15px;margin-top:10px}
+.travel-profile,.travel-fixed,.travel-month,.travel-extra{margin-bottom:17px}
+.travel-days{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px 18px}
+.travel-days legend{font-weight:700;font-size:13px;margin-bottom:8px;padding:0}
+.travel-big{font-size:32px;font-weight:800;margin:4px 0 6px;letter-spacing:-.02em}
+.travel-big small{font-size:14px;font-weight:500}
+.travel-nav{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:8px;margin-bottom:8px}
+.travel-nav h2{text-align:center;margin:0}
+.travel-nav a{display:flex;justify-content:center;padding:6px 0;text-decoration:none}
+.travel-list{list-style:none;padding:0;margin:0 0 12px}
+.travel-list li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--border)}
+.travel-list li:last-child{border-bottom:0}
+.tag-extra{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px;background:var(--soft);color:var(--accent-text);vertical-align:1px}
+.travel-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:8px 0 12px}
+.travel-sum div{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:12px;background:var(--soft-2)}
+.travel-sum span{font-size:12px}
+.travel-sum strong{font-size:18px}
+.travel-net{margin:6px 0 10px}
+p.center{text-align:center}

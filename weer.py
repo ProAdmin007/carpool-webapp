@@ -53,6 +53,30 @@ def kind(code):
     return 'cloud'
 
 
+GUST_WARN_KMH = 75     # windstoten vanaf hier: waarschuwen (ongeveer KNMI code geel)
+FOG_WARN_M = 1000      # zicht onder 1 km bij mist
+
+
+def warning(code, temp, gust=None, visibility=None):
+    """Slecht weer voor onderweg: {'icon','title','tip'} of None. Op volgorde van gevaar."""
+    wet = 51 <= code <= 67 or 80 <= code <= 82
+    if code in (56, 57, 66, 67):
+        return {'icon': '🧊', 'title': 'Kans op ijzel', 'tip': 'Wegen kunnen spiegelglad zijn.'}
+    if code in (71, 73, 75, 77, 85, 86):
+        return {'icon': '❄️', 'title': 'Sneeuw verwacht', 'tip': 'Reken op gladde wegen en drukte.'}
+    if wet and temp is not None and temp <= 1:
+        return {'icon': '⚠️', 'title': 'Kans op gladheid', 'tip': 'Neerslag rond het vriespunt: wegen kunnen glad zijn.'}
+    if code >= 95:
+        return {'icon': '⛈️', 'title': 'Onweer verwacht', 'tip': 'Kans op hagel en zware windstoten.'}
+    if gust is not None and gust >= GUST_WARN_KMH:
+        return {'icon': '💨', 'title': 'Harde wind', 'tip': f'Windstoten tot {round(gust)} km/u.'}
+    if code in (45, 48) and (visibility is None or visibility < FOG_WARN_M):
+        return {'icon': '🌫️', 'title': 'Mist', 'tip': 'Beperkt zicht onderweg.'}
+    if code in (65, 82):
+        return {'icon': '🌧️', 'title': 'Zware regen', 'tip': 'Kans op plassen op de weg en file.'}
+    return None
+
+
 _cache = {}        # (lat, lon) -> (opgehaald op, {'YYYY-MM-DDTHH:00': (code, temp, regenkans)})
 _tried = {}        # (lat, lon) -> laatste poging
 _lock = threading.Lock()
@@ -77,11 +101,11 @@ def geocode(place):
 
 def _fetch(lat, lon):
     data = _get(FORECAST_URL, {'latitude': lat, 'longitude': lon, 'timezone': 'Europe/Amsterdam',
-                               'hourly': 'weather_code,temperature_2m,precipitation_probability',
+                               'hourly': 'weather_code,temperature_2m,precipitation_probability,wind_gusts_10m,visibility',
                                'forecast_days': 16})
     h = data['hourly']
-    return {t: (c, temp, rain) for t, c, temp, rain in
-            zip(h['time'], h['weather_code'], h['temperature_2m'], h['precipitation_probability'])}
+    return {t: slot for t, *slot in zip(h['time'], h['weather_code'], h['temperature_2m'],
+                                        h['precipitation_probability'], h['wind_gusts_10m'], h['visibility'])}
 
 
 def _refresh(key):
@@ -118,6 +142,8 @@ def forecast(lat, lon, day, hour=DEPART_HOUR, wait=False):
     slot = hours.get(f'{day.isoformat()}T{hour:02d}:00')
     if not slot or slot[0] is None or slot[1] is None:
         return None
-    code, temp, rain = slot
-    emoji, text = CODES.get(int(code), ('🌡️', 'weer onbekend'))
-    return {'emoji': emoji, 'text': text, 'temp': round(temp), 'rain': rain, 'kind': kind(int(code))}
+    code, temp, rain = int(slot[0]), slot[1], slot[2]
+    gust, visibility = (list(slot[3:5]) + [None, None])[:2]
+    emoji, text = CODES.get(code, ('🌡️', 'weer onbekend'))
+    return {'emoji': emoji, 'text': text, 'temp': round(temp), 'rain': rain, 'kind': kind(code),
+            'gust': gust, 'warning': warning(code, temp, gust, visibility)}

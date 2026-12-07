@@ -194,6 +194,13 @@ def init_db():
           took_from INTEGER REFERENCES users(id) ON DELETE SET NULL,
           created_at TEXT NOT NULL
         );
+        -- Eigen gegevens voor de reiskostenvergoeding (alleen zichtbaar voor de collega zelf).
+        CREATE TABLE IF NOT EXISTS travel_profile (
+          user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          km_one_way REAL NOT NULL,
+          office_days TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
         INSERT OR IGNORE INTO settings(key, value) VALUES ('weekdays', '0,3');
     ''')
     cols = {r['name'] for r in db().execute('PRAGMA table_info(seen_plan)')}
@@ -662,6 +669,139 @@ def savings(ledger):
             'km_per_ride': km, 'km_per_liter': per_liter, 'fuel_price': price}
 
 
+# --- Reiskostenvergoeding ------------------------------------------------------------
+# De regels van de werkgever (bedragen, drempels) staan alleen in de database en worden
+# door de beheerder bij Instellingen ingevuld; ze staan bewust niet in de code. Zonder
+# tarief staat dit onderdeel uit. Eigen afstand en kantoordagen ziet alleen de collega zelf.
+TRAVEL_FIELDS = (   # sleutel, omschrijving, minimum, maximum
+    ('travel_rate', 'Vergoeding per kilometer (€)', 0.01, 5),
+    ('travel_min_km', 'Vanaf een enkele reis van (km)', 0, 500),
+    ('travel_day_max', 'Maximaal per dag (€)', 0, 500),
+    ('travel_month_max', 'Maximaal per maand bij 5 dagen (€)', 0, 10000),
+    ('travel_max_days', 'Maximaal aantal reisdagen per jaar', 0, 366),
+    ('travel_home_km', 'Aftrek per extra kantoordag (km)', 0, 500),
+)
+
+
+def travel_rules():
+    """De ingestelde regeling als dict, of None als er geen tarief is ingesteld (onderdeel uit)."""
+    rules = {key: setting_number(key, 0) for key, *_ in TRAVEL_FIELDS}
+    return rules if rules['travel_rate'] > 0 else None
+
+
+def travel_profile(user_id):
+    """Eigen enkele reisafstand en vaste kantoordagen, of None."""
+    row = db().execute('SELECT km_one_way, office_days FROM travel_profile WHERE user_id=?', (user_id,)).fetchone()
+    if not row:
+        return None
+    return {'km': row['km_one_way'],
+            'days': sorted(int(x) for x in row['office_days'].split(',') if x != '')}
+
+
+def fixed_allowance(rules, km, days_per_week):
+    """Vaste vergoeding per maand (indicatie): per dag 2 × km × tarief, begrensd per dag en per
+    maand, en naar rato van het aantal kantoordagen per week (5 = volledig)."""
+    if km < rules['travel_min_km'] or days_per_week <= 0:
+        return {'per_day': 0, 'per_month': 0, 'below_min': km < rules['travel_min_km']}
+    per_day = 2 * km * rules['travel_rate']
+    if rules['travel_day_max']:
+        per_day = min(per_day, rules['travel_day_max'])
+    if rules['travel_day_max'] and rules['travel_month_max']:
+        days_per_month = rules['travel_month_max'] / rules['travel_day_max']   # zo is het maximum opgebouwd
+    else:
+        days_per_month = (rules['travel_max_days'] or 52 * 5) / 12
+    full = per_day * days_per_month
+    if rules['travel_month_max']:
+        full = min(full, rules['travel_month_max'])
+    share = min(days_per_week, 5) / 5
+    return {'per_day': per_day, 'per_month': full * share, 'below_min': False}
+
+
+def travel_month(user_id, year, month, rules, profile):
+    """Wat de app weet van jouw reisdagen in een maand: rol per dag, brandstof, extra dagen."""
+    first = date(year, month, 1)
+    last = (first + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+    end = min(last, date.today())
+    rides = ride_history()
+    fuel_per_ride = (setting_number('km_per_ride', DEFAULT_KM_PER_RIDE)
+                     / max(setting_number('km_per_liter', DEFAULT_KM_PER_LITER), 1)
+                     * setting_number('fuel_price', DEFAULT_FUEL_PRICE))
+    going = {r['ride_date']: r['going'] for r in db().execute(
+        'SELECT ride_date, going FROM attendance WHERE user_id=? AND ride_date BETWEEN ? AND ?',
+        (user_id, first.isoformat(), end.isoformat()))}
+    office = set(profile['days']) if profile else set()
+    extra_km = max(0.0, 2 * profile['km'] - rules['travel_home_km']) if profile else 0.0
+    days, home = [], []
+    for iso in sorted(going):
+        d = date.fromisoformat(iso)
+        if not going[iso]:
+            if d.weekday() in office:
+                home.append(d)   # vaste kantoordag toch thuis: incidenteel
+            continue
+        ride = rides.get(iso)
+        role = ('driver' if ride and ride['driver'] == user_id else
+                'passenger' if ride and user_id in ride['passengers'] else 'own')
+        extra = d.weekday() not in office
+        days.append({'date': d, 'label': fmt(d), 'role': role, 'extra': extra,
+                     'fuel': 0.0 if role == 'passenger' else fuel_per_ride})
+    extras = [x for x in days if x['extra']]
+    fuel = sum(x['fuel'] for x in days)
+    return {'label': f'{MONTHS[month]} {year}', 'first': first, 'days': days, 'home': home,
+            'fuel': fuel, 'fuel_alone': fuel_per_ride * len(days), 'fuel_per_ride': fuel_per_ride,
+            'extras': extras, 'extra_km_per_day': extra_km, 'extra_km': extra_km * len(extras),
+            'extra_euros': len(extras) * (min(extra_km * rules['travel_rate'], rules['travel_day_max'])
+                                          if rules['travel_day_max'] else extra_km * rules['travel_rate']),
+            'driver': sum(x['role'] == 'driver' for x in days),
+            'passenger': sum(x['role'] == 'passenger' for x in days)}
+
+
+def travel_days_in_year(user_id, year):
+    """Reisdagen die de app kent (je ging die dag), voor het maximum per jaar."""
+    return db().execute("SELECT COUNT(*) FROM attendance WHERE user_id=? AND going=1 AND ride_date BETWEEN ? AND ?",
+                        (user_id, f'{year}-01-01', min(f'{year}-12-31', date.today().isoformat()))).fetchone()[0]
+
+
+@app.route('/vergoeding', methods=['GET', 'POST'])
+@login_required
+def travel_page():
+    rules = travel_rules()
+    me = g.user['id']
+    if request.method == 'POST':
+        try:
+            km = float(request.form.get('km', '').replace(',', '.'))
+            chosen = sorted({int(x) for x in request.form.getlist('days')})
+            if not 0 < km <= 500 or any(not 0 <= x <= 6 for x in chosen):
+                raise ValueError
+        except ValueError:
+            flash('Vul je enkele reisafstand in (1 tot 500 km) en kies je vaste kantoordagen.', 'error')
+            return redirect(url_for('travel_page'))
+        db().execute('INSERT INTO travel_profile(user_id, km_one_way, office_days, updated_at) VALUES (?,?,?,?) '
+                     'ON CONFLICT(user_id) DO UPDATE SET km_one_way=excluded.km_one_way, '
+                     'office_days=excluded.office_days, updated_at=excluded.updated_at',
+                     (me, km, ','.join(map(str, chosen)), datetime.now().isoformat(timespec='seconds')))
+        db().commit()
+        audit('travel_profile')          # zonder afstand: het auditlog is voor iedereen zichtbaar
+        flash('Je gegevens voor de reiskostenvergoeding zijn opgeslagen.', 'success')
+        return redirect(url_for('travel_page'))
+    if not rules:
+        return render_template('vergoeding.html', rules=None)
+    today = date.today()
+    try:
+        year, month = map(int, request.args.get('maand', '').split('-'))
+        date(year, month, 1)
+    except ValueError:
+        year, month = today.year, today.month
+    if (year, month) > (today.year, today.month):
+        year, month = today.year, today.month
+    profile = travel_profile(me)
+    fixed = fixed_allowance(rules, profile['km'], len([d for d in profile['days'] if d < 5])) if profile else None
+    m = travel_month(me, year, month, rules, profile)
+    prev = (m['first'] - timedelta(days=1)).strftime('%Y-%m')
+    nxt = (m['first'] + timedelta(days=32)).strftime('%Y-%m') if (year, month) < (today.year, today.month) else None
+    return render_template('vergoeding.html', rules=rules, profile=profile, fixed=fixed, m=m,
+                           prev=prev, nxt=nxt, year_days=travel_days_in_year(me, year), year=year)
+
+
 TREE_KG_PER_YEAR = 22   # kg CO2 die een volwassen boom per jaar opneemt (gangbare schatting)
 COFFEE_EUR = 3.0        # een cappuccino
 ROUND_EARTH_KM = 40075
@@ -885,6 +1025,8 @@ AUDIT_ACTIONS = {   # actie: (categorie, omschrijving)
     'settings_savings': ('Instellingen', 'Afstand, verbruik en benzineprijs gewijzigd'),
     'settings_holidays': ('Instellingen', 'Feestdagen aangepast'),
     'settings_weather': ('Instellingen', 'Plaats voor het weer gewijzigd'),
+    'settings_travel': ('Instellingen', 'Reiskostenvergoeding ingesteld'),
+    'travel_profile': ('Account', 'Gegevens voor de reiskostenvergoeding aangepast'),
     'user_add': ('Instellingen', 'Collega toegevoegd'),
     'password_reset': ('Instellingen', 'Wachtwoord van collega gereset'),
     'feedback_sent': ('Feedback', 'Feedback verstuurd'),
@@ -1040,8 +1182,9 @@ def index():
     ledger = stats()
     saved = savings(ledger)
     next_ride = coming[0] if coming else None
+    travel_on = travel_rules() is not None
     return render_template('index.html', days=display, users=users, extra_invites=extra_invites,
-                           swap_asks=swap_asks, monthly=monthly_stand(users),
+                           swap_asks=swap_asks, monthly=monthly_stand(users), travel_on=travel_on,
                            set_for_me=set_for_me,
                            upcoming_extra=[d for d in coming if d['extra']],
                            max_extra=(today + timedelta(days=365)).isoformat(),
@@ -1492,6 +1635,32 @@ def settings():
             db().commit()
             audit('settings_weather', label)
             flash(f'Het weer voor {label} staat nu bij de volgende rit.', 'success')
+        elif action == 'travel':
+            values = {}
+            try:
+                for key, _label, low, high in TRAVEL_FIELDS:
+                    raw = request.form.get(key, '').strip().replace(',', '.')
+                    if key == 'travel_rate' and not raw:
+                        values = None          # leeg tarief: onderdeel uit
+                        break
+                    value = float(raw or 0)
+                    if not low <= value <= high:
+                        raise ValueError
+                    values[key] = value
+            except ValueError:
+                flash('Controleer de bedragen en aantallen van de reiskostenvergoeding.', 'error')
+                return redirect(url_for('settings'))
+            if values is None:
+                db().execute("DELETE FROM settings WHERE key LIKE 'travel_%'")
+                audit('settings_travel', 'uit')
+                flash('De reiskostenvergoeding staat uit.', 'success')
+            else:
+                for key, value in values.items():
+                    db().execute("INSERT INTO settings(key,value) VALUES (?,?) "
+                                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, f'{value:g}'))
+                audit('settings_travel', 'aan')
+                flash('De reiskostenvergoeding is opgeslagen.', 'success')
+            db().commit()
         elif action == 'add_user':
             name = clean_name(request.form.get('name', ''))
             pw = request.form.get('password', '')
@@ -1537,7 +1706,8 @@ def settings():
                            km_per_liter=f"{setting_number('km_per_liter', DEFAULT_KM_PER_LITER):g}",
                            fuel_price=f"{setting_number('fuel_price', DEFAULT_FUEL_PRICE):.2f}",
                            skip_holidays=skip_holidays(), weather_place=(weather_place() or ('',))[0],
-                           next_holidays=upcoming_holidays(),
+                           next_holidays=upcoming_holidays(), travel_fields=TRAVEL_FIELDS,
+                           travel={key: f'{setting_number(key, 0):g}' if travel_rules() else '' for key, *_ in TRAVEL_FIELDS},
                            fmt_dt=lambda v: datetime.fromisoformat(v).strftime('%d-%m-%Y %H:%M'))
 
 
@@ -1986,6 +2156,27 @@ def collect_notifications(now, actors=()):
                 out.append((u['id'], {'title': 'Wie reed er vandaag?', 'body': 'Tik om de rit af te ronden, dan klopt de planning.',
                                       'url': f"/#day-{ride['iso']}", 'tag': f"afronden-{ride['iso']}"}))
                 mark(u['id'], 'afronden', ride['iso'])
+
+    # 6. Waarschuwing bij slecht weer: de avond ervoor, of 's ochtends als het pas dan slechter wordt.
+    #    Hooguit één keer per rit, alleen voor wie er gaat.
+    if dt_time(19, 0) <= now.time() < dt_time(23, 0):
+        warn_day, when = tomorrow, 'Morgen'
+    elif dt_time(6, 0) <= now.time() < dt_time(7, 30):
+        warn_day, when = by_iso.get(today.isoformat()), 'Vandaag'
+    else:
+        warn_day = None
+    if warn_day and not warn_day['done'] and warn_day['driver'] and len(warn_day['present']) > 1:
+        todo = [u for u in warn_day['present'] if u['id'] in subscribed and (u['id'], 'weer', warn_day['iso']) not in sent_keys]
+        w = weather_for(warn_day['date'], wait=True) if todo else None
+        if w and w['warning']:
+            alert, driver = w['warning'], warn_day['driver']
+            for u in todo:
+                personal = ('Jij rijdt: vertrek op tijd en rijd voorzichtig.' if u['id'] == driver
+                            else f"{names.get(driver, 'De chauffeur')} rijdt. Sta op tijd klaar.")
+                out.append((u['id'], {'title': f"{alert['icon']} {when}: {alert['title'].lower()}",
+                                      'body': f"{weather_short(w)} rond 8:00. {alert['tip']}\n{personal}",
+                                      'url': f"/#day-{warn_day['iso']}", 'tag': f"weer-{warn_day['iso']}"}))
+                mark(u['id'], 'weer', warn_day['iso'])
 
     db().execute('DELETE FROM push_known WHERE ride_date<?', (today.isoformat(),))
     db().execute('DELETE FROM push_sent WHERE ride_date<?', ((today - timedelta(days=30)).isoformat(),))
