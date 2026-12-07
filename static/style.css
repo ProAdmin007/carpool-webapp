@@ -303,3 +303,61 @@ details[open]>:not(summary){animation:drop .25s ease both}
   *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 
 }
+
+/* ── Mijlpalen, weer, feestdagen, vergelijkingen ── */
+.milestone{position:relative;display:flex;gap:14px;align-items:center;margin-bottom:12px;padding:16px 44px 16px 18px;
+  background:linear-gradient(135deg,color-mix(in srgb,#f2b134 22%,var(--surface)),color-mix(in srgb,var(--accent) 16%,var(--surface)));
+  border-color:color-mix(in srgb,#f2b134 45%,var(--border))}
+.milestone-badge{font-size:34px;line-height:1;flex-shrink:0;animation:trophy 1s cubic-bezier(.3,1.6,.5,1) .3s both}
+.milestone ul{list-style:none;margin:4px 0 0;padding:0;font-size:14px}
+.milestone li{margin:2px 0}
+.milestone-close{position:absolute;top:10px;right:10px}
+@keyframes trophy{from{transform:scale(0) rotate(-30deg)}to{transform:none}}
+.weather{margin:-6px 0 10px;font-size:14px;color:var(--text)}
+.weather-icon{display:inline-block;font-size:18px;animation:float 3s ease-in-out infinite}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+.done-check.holiday{background:var(--warn);font-size:14px}
+.holiday-card small{color:var(--warn-text)}
+.tangible{list-style:none;margin:2px 0 12px;padding:0;display:grid;gap:6px}
+.tangible li{font-size:13px;padding:8px 12px;border-radius:10px;background:var(--soft-2);color:var(--text)}
+.year-teaser{background:linear-gradient(135deg,color-mix(in srgb,#b57bea 16%,var(--surface)),color-mix(in srgb,#f2b134 16%,var(--surface)));border-color:color-mix(in srgb,#b57bea 35%,var(--border))}
+.year-teaser>span:first-child{animation:wiggle .8s ease 1s 2}
+
+/* ── Jaaroverzicht ── */
+.yr{max-width:620px;margin:0 auto}
+.yr-head{text-align:center;margin:8px 0 18px}
+.yr-head h1{font-size:30px;letter-spacing:-.8px;margin:6px 0 10px}
+.yr-years{display:flex;justify-content:center;gap:6px;flex-wrap:wrap}
+.yr-years a{padding:5px 12px;border-radius:20px;border:1px solid var(--border);font-size:13px;font-weight:700;color:var(--text-2)}
+.yr-years a.on{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.yr-slide{margin-bottom:14px;padding:26px 24px;text-align:center;
+  transition:opacity .6s cubic-bezier(.2,.8,.2,1),transform .6s cubic-bezier(.2,.8,.2,1)}
+.js .yr-slide:not(.inview){opacity:0;transform:translateY(22px) scale(.98)}
+.yr-emoji{font-size:42px;line-height:1;margin-bottom:8px}
+.yr-slide.inview .yr-emoji{animation:trophy .8s cubic-bezier(.3,1.6,.5,1) .15s both}
+.yr-kicker{margin:0 0 6px;font-size:12px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:var(--text-3)}
+.yr-big{margin:0;font-size:64px;font-weight:900;letter-spacing:-2px;line-height:1.05;color:var(--accent-text)}
+.yr-big small{font-size:22px;letter-spacing:-.3px;color:var(--text-2);font-weight:750}
+.yr-lead{margin:10px 0 0;font-size:15px;color:var(--text-2)}
+.yr-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px 12px;margin:12px 0 4px}
+.yr-grid p{margin:0;display:flex;flex-direction:column;gap:2px}
+.yr-grid strong{font-size:28px;font-weight:850;letter-spacing:-.8px;color:var(--text)}
+.yr-grid small{font-size:12px;color:var(--text-3)}
+.yr-slide .tangible{margin:16px 0 0;text-align:left}
+.yr-hero{background:linear-gradient(160deg,var(--soft),var(--surface) 70%)}
+.yr-green{background:linear-gradient(160deg,color-mix(in srgb,var(--accent) 14%,var(--surface)),var(--surface) 75%)}
+.yr-gold{background:linear-gradient(160deg,color-mix(in srgb,#f2b134 20%,var(--surface)),var(--surface) 75%)}
+.yr-blue{background:linear-gradient(160deg,var(--blue),var(--surface) 75%)}
+.yr-me{background:linear-gradient(160deg,color-mix(in srgb,#b57bea 16%,var(--surface)),var(--surface) 75%)}
+.yr-awards{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:10px;text-align:left}
+.yr-awards li{display:flex;gap:12px;align-items:center;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--surface) 70%,transparent)}
+.yr-award-icon{font-size:26px}
+.yr-awards span:last-child{display:flex;flex-direction:column}
+.yr-awards small{font-size:11px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:var(--text-3)}
+.yr-awards strong{font-size:17px}
+.yr-awards em{font-style:normal;font-size:12px;color:var(--text-2)}
+.yr-table{width:100%;margin-top:8px}
+.yr-table td.money{color:var(--accent-text);font-weight:750}
+.yr-share{text-align:center;margin:20px 0 10px}
+@media (prefers-reduced-motion:reduce){.js .yr-slide:not(.inview){opacity:1;transform:none}}
+.js .milestone:not(.show){display:none}

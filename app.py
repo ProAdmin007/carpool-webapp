@@ -7,7 +7,7 @@ import secrets
 import sqlite3
 import threading
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from datetime import time as dt_time
 from fractions import Fraction
@@ -20,7 +20,9 @@ from flask import (Flask, abort, flash, g, has_request_context, redirect, render
 from flask.sessions import SecureCookieSessionInterface
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import feestdagen
 import push
+import weer
 
 ROOT = Path(__file__).resolve().parent
 mimetypes.add_type('application/manifest+json', '.webmanifest')
@@ -172,6 +174,12 @@ def init_db():
         CREATE TABLE IF NOT EXISTS settings (
           key TEXT PRIMARY KEY,
           value TEXT NOT NULL
+        );
+        -- Bereikte mijlpalen (bijv. 'co2:250'); announced = pushmelding is verstuurd.
+        CREATE TABLE IF NOT EXISTS milestones (
+          key TEXT PRIMARY KEY,
+          reached_at TEXT NOT NULL,
+          announced INTEGER NOT NULL DEFAULT 0
         );
         INSERT OR IGNORE INTO settings(key, value) VALUES ('weekdays', '0,3');
     ''')
@@ -395,8 +403,23 @@ def extra_days():
     return {r['ride_date']: r['created_by'] for r in db().execute('SELECT ride_date, created_by FROM extra_days')}
 
 
+def skip_holidays():
+    """Feestdagen overslaan (standaard aan; uit te zetten bij Instellingen)."""
+    row = db().execute("SELECT value FROM settings WHERE key='skip_holidays'").fetchone()
+    return not row or row['value'] != '0'
+
+
+def holiday_off(d, active=None, skip=None):
+    """Naam van de feestdag als een vaste carpooldag daardoor vervalt, anders None."""
+    if d.weekday() not in (enabled_days() if active is None else active):
+        return None
+    if not (skip_holidays() if skip is None else skip):
+        return None
+    return feestdagen.name(d)
+
+
 def is_carpool_day(d):
-    return d.weekday() in enabled_days() or d.isoformat() in extra_days()
+    return (d.weekday() in enabled_days() and not holiday_off(d)) or d.isoformat() in extra_days()
 
 
 def fmt(d):
@@ -486,6 +509,7 @@ def plan_for(end):
     today = date.today()
     active = enabled_days()
     extra = extra_days()
+    skip = skip_holidays()
     set_by = defaultdict(dict)   # datum -> {collega: (door wie, wanneer)}, door een ander ingevuld
     for r in db().execute('SELECT ride_date, user_id, set_by, set_at FROM attendance_set_by'):
         set_by[r['ride_date']][r['user_id']] = (r['set_by'], r['set_at'])
@@ -495,10 +519,12 @@ def plan_for(end):
     while d <= end:
         iso = d.isoformat()
         ride = rides.get(iso)
-        if ride or d.weekday() in active or iso in extra:
+        regular = d.weekday() in active and not holiday_off(d, active, skip)
+        if ride or regular or iso in extra:
             present = [u for u in users if attendance[iso].get(u['id']) == 1]
             info = {'date': d, 'iso': iso, 'label': fmt(d), 'present': present,
-                    'extra': iso in extra and d.weekday() not in active, 'extra_by': extra.get(iso),
+                    'holiday': feestdagen.name(d),
+                    'extra': iso in extra and not regular, 'extra_by': extra.get(iso),
                     'set_by': set_by.get(iso, {}), 'responses': attendance[iso], 'done': ride is not None,
                     'past': d < today, 'today': d == today,
                     'can_confirm': d <= today and not ride}
@@ -567,6 +593,194 @@ def savings(ledger):
             'km_per_ride': km, 'km_per_liter': per_liter, 'fuel_price': price}
 
 
+TREE_KG_PER_YEAR = 22   # kg CO2 die een volwassen boom per jaar opneemt (gangbare schatting)
+COFFEE_EUR = 3.0        # een cappuccino
+ROUND_EARTH_KM = 40075
+PARIS_RETURN_KM = 1000  # Amsterdam - Parijs en terug
+UTRECHT_RETURN_KM = 90  # Amsterdam - Utrecht en terug
+
+
+def tangible(total):
+    """Bespaarde CO2, kilometers en euro's in iets wat je je kunt voorstellen: [(emoji, tekst)]."""
+    out = []
+    trees = total['co2'] / TREE_KG_PER_YEAR
+    if trees >= 1.5:
+        out.append(('🌳', f'Zoveel CO₂ nemen {round(trees)} bomen in een jaar op'))
+    elif total['co2'] > 0:
+        months = max(1, round(12 * trees))
+        out.append(('🌳', f"Zoveel CO₂ neemt een boom in {months} {'maand' if months == 1 else 'maanden'} op"))
+    km = total['km']
+    if km >= ROUND_EARTH_KM:
+        out.append(('🌍', f'{format_number(km / ROUND_EARTH_KM, 1)} keer rond de aarde niet gereden'))
+    elif km >= PARIS_RETURN_KM:
+        out.append(('🗼', f'{round(km / PARIS_RETURN_KM)}× naar Parijs en terug niet gereden'))
+    elif km > 0:
+        out.append(('🚗', f'{max(1, round(km / UTRECHT_RETURN_KM))}× Amsterdam–Utrecht en terug niet gereden'))
+    cups = int(total['euros'] // COFFEE_EUR)
+    if cups >= 1:
+        out.append(('☕', f"Goed voor {cups} {'cappuccino' if cups == 1 else 'cappuccino’s'}"))
+    return out
+
+
+# --- Mijlpalen ---------------------------------------------------------------------
+MILESTONES = (   # (soort, drempels)
+    ('ritten', (10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000)),
+    ('co2', (100, 250, 500, 750, 1000, 1500, 2000, 2500, 5000, 10000)),
+    ('euro', (100, 250, 500, 750, 1000, 1500, 2000, 2500, 5000, 10000)),
+    ('km', (1000, 2500, 5000, 7500, 10000, 15000, 20000, 25000, 30000, ROUND_EARTH_KM, 50000, 75000, 100000)),
+)
+MILESTONE_VISIBLE = timedelta(days=7)
+
+
+def milestone_text(key):
+    kind, n = key.split(':')
+    n = int(n)
+    if kind == 'ritten':
+        return f'{n} ritten samen gereden'
+    if kind == 'co2':
+        return f'{format_number(n)} kg CO₂ bespaard'
+    if kind == 'euro':
+        return f'€ {format_number(n)} aan benzine bespaard'
+    if n == ROUND_EARTH_KM:
+        return 'Samen één keer rond de aarde niet gereden'
+    return f'{format_number(n)} km niet gereden'
+
+
+def best_milestones(keys):
+    """Per soort alleen de hoogste: 'co2:250' verdringt 'co2:100'."""
+    best = {}
+    for key in keys:
+        kind, n = key.split(':')
+        if kind not in best or int(n) > int(best[kind].split(':')[1]):
+            best[kind] = key
+    order = [k for k, _ in MILESTONES]
+    return sorted(best.values(), key=lambda k: order.index(k.split(':')[0]))
+
+
+def check_milestones(now=None):
+    """Leg nieuw bereikte mijlpalen vast. De allereerste keer stil (zonder pushmelding)."""
+    now = now or datetime.now()
+    ledger = stats()
+    saved = savings(ledger)
+    total = saved['total'] if saved else {'co2': 0, 'euros': 0, 'km': 0}
+    values = {'ritten': sum(ledger.drives.values()), 'co2': total['co2'], 'euro': total['euros'], 'km': total['km']}
+    have = {r['key'] for r in db().execute('SELECT key FROM milestones')}
+    seeded = db().execute("SELECT 1 FROM settings WHERE key='milestones_seeded'").fetchone() is not None
+    new = [f'{kind}:{n}' for kind, steps in MILESTONES for n in steps
+           if values[kind] >= n and f'{kind}:{n}' not in have]
+    for key in new:
+        db().execute('INSERT OR IGNORE INTO milestones(key,reached_at,announced) VALUES (?,?,?)',
+                     (key, now.isoformat(timespec='seconds'), 0 if seeded else 1))
+    if not seeded:
+        db().execute("INSERT OR IGNORE INTO settings(key,value) VALUES ('milestones_seeded','1')")
+    db().commit()
+    return new
+
+
+def recent_milestones(now=None):
+    """Mijlpalen van de afgelopen week voor de banner op de startpagina."""
+    since = ((now or datetime.now()) - MILESTONE_VISIBLE).isoformat(timespec='seconds')
+    keys = [r['key'] for r in db().execute('SELECT key FROM milestones WHERE reached_at>=?', (since,))]
+    return [{'key': k, 'text': milestone_text(k)} for k in best_milestones(keys)]
+
+
+# --- Weer ---------------------------------------------------------------------------
+def weather_place():
+    """(naam, lat, lon) van kantoor, of None als er geen plaats is ingesteld."""
+    rows = {r['key']: r['value'] for r in db().execute(
+        "SELECT key, value FROM settings WHERE key IN ('weather_place','weather_lat','weather_lon')")}
+    try:
+        return rows['weather_place'], float(rows['weather_lat']), float(rows['weather_lon'])
+    except (KeyError, ValueError):
+        return None
+
+
+def weather_for(d, wait=False):
+    """Weer rond vertrek op dag d (alleen de komende twee weken), of None."""
+    place = weather_place()
+    today = date.today()
+    if not place or not today <= d <= today + timedelta(days=15):
+        return None
+    w = weer.forecast(place[1], place[2], d, wait=wait)
+    return dict(w, place=place[0]) if w else None
+
+
+def weather_short(w):
+    """'🌧️ 6° · regen · ☔ 70%': kort, voor de kaart en de melding."""
+    text = f"{w['emoji']} {w['temp']}° · {w['text']}"
+    if w.get('rain') is not None and w['rain'] >= 30:
+        text += f" · ☔ {w['rain']}%"
+    return text
+
+
+# --- Jaaroverzicht -------------------------------------------------------------------
+def review_year(today=None):
+    """In januari kijk je terug op vorig jaar, de rest van het jaar op dit jaar."""
+    today = today or date.today()
+    return today.year - 1 if today.month == 1 else today.year
+
+
+def names_of(ids, names):
+    ids = [names[i] for i in ids]
+    return ids[0] if len(ids) == 1 else ', '.join(ids[:-1]) + ' en ' + ids[-1]
+
+
+def year_review(year, me_id):
+    """Alles voor het jaaroverzicht van één jaar, of None als er dat jaar niet samen is gereden."""
+    users = all_users()
+    names = {u['id']: u['name'] for u in users}
+    km = setting_number('km_per_ride', DEFAULT_KM_PER_RIDE)
+    per_liter = setting_number('km_per_liter', DEFAULT_KM_PER_LITER) or 1
+    price = setting_number('fuel_price', DEFAULT_FUEL_PRICE)
+    together = []   # (datum, chauffeur, [meerijders])
+    for iso, r in sorted(ride_history().items()):
+        passengers = [p for p in r['passengers'] if p != r['driver'] and p in names]
+        if iso.startswith(f'{year}-') and passengers and r['driver'] in names:
+            together.append((date.fromisoformat(iso), r['driver'], passengers))
+    if not together:
+        return None
+
+    def money(trips):
+        liters = trips * km / per_liter
+        return {'km': trips * km, 'liters': liters, 'co2': liters * CO2_PER_LITER, 'euros': liters * price}
+
+    drives = Counter(drv for _, drv, _ in together)
+    along = Counter(p for _, _, ps in together for p in ps)
+    total = dict(money(sum(along.values())), rides=len(together))
+    people = sorted(({'id': u, 'name': n, 'drives': drives[u], 'along': along[u],
+                      'went': drives[u] + along[u], **money(along[u])} for u, n in names.items()
+                     if drives[u] + along[u]), key=lambda p: (-p['went'], p['name']))
+
+    def winners(counter):
+        top = max(counter.values())
+        return {'names': names_of(sorted(u for u, n in counter.items() if n == top), names), 'count': top}
+    pairs = Counter()
+    for _, drv, ps in together:
+        car = sorted({drv, *ps})
+        pairs.update((a, b) for i, a in enumerate(car) for b in car[i + 1:])
+    duo = pairs.most_common(1)[0]
+    months = Counter(d.month for d, _, _ in together)
+    busiest = max(months.items(), key=lambda m: (m[1], -m[0]))
+    weeks = sorted({monday(d) for d, _, _ in together})
+    streak = best = 1
+    for a, b in zip(weeks, weeks[1:]):
+        streak = streak + 1 if (b - a).days == 7 else 1
+        best = max(best, streak)
+    went = Counter({p['id']: p['went'] for p in people})
+
+    me = next((p for p in people if p['id'] == me_id), None)
+    if me:
+        mine = Counter({(b if a == me_id else a): n for (a, b), n in pairs.items() if me_id in (a, b)})
+        if mine:
+            buddy, n = max(mine.items(), key=lambda m: (m[1], -m[0]))
+            me = dict(me, buddy=names[buddy], buddy_count=n)
+    return {'year': year, 'total': total, 'people': people, 'me': me, 'tangible': tangible(total),
+            'driver': winners(drives), 'rider': winners(along) if along else None, 'loyal': winners(went),
+            'duo': {'names': f'{names[duo[0][0]]} & {names[duo[0][1]]}', 'count': duo[1]},
+            'month': {'name': MONTHS[busiest[0]], 'count': busiest[1]}, 'streak': best,
+            'first': together[0][0], 'km_per_ride': km}
+
+
 def clean_name(raw):
     return ' '.join(raw.split())  # spaties aan begin/eind en dubbele spaties weg
 
@@ -596,6 +810,8 @@ AUDIT_ACTIONS = {   # actie: (categorie, omschrijving)
     'settings_days': ('Instellingen', 'Carpooldagen gewijzigd'),
     'settings_count_from': ('Instellingen', 'Startdatum telling gewijzigd'),
     'settings_savings': ('Instellingen', 'Afstand, verbruik en benzineprijs gewijzigd'),
+    'settings_holidays': ('Instellingen', 'Feestdagen aangepast'),
+    'settings_weather': ('Instellingen', 'Plaats voor het weer gewijzigd'),
     'user_add': ('Instellingen', 'Collega toegevoegd'),
     'password_reset': ('Instellingen', 'Wachtwoord van collega gereset'),
     'feedback_sent': ('Feedback', 'Feedback verstuurd'),
@@ -729,6 +945,16 @@ def index():
     changes = plan_changes(plan, today, horizon)
     changed = {c['day']['iso'] for c in changes}
     display = [dict(d, changed=d['iso'] in changed) for d in plan if start <= d['date'] <= end]
+    # Vaste dagen die vervallen door een feestdag: als klein kaartje laten zien.
+    shown = {d['iso'] for d in display}
+    active, skip = enabled_days(), skip_holidays()
+    for i in range((end - start).days + 1):
+        d = start + timedelta(days=i)
+        name = holiday_off(d, active, skip)
+        if name and d.isoformat() not in shown:
+            display.append({'date': d, 'iso': d.isoformat(), 'label': fmt(d), 'holiday_only': True,
+                            'holiday': name, 'past': d < today})
+    display.sort(key=lambda d: d['iso'])
     coming = [d for d in plan if d['date'] >= today and not d['done']]
     users = all_users()
     me = g.user['id']
@@ -737,17 +963,21 @@ def index():
     # Nieuwe extra dagen van een ander waarop jij nog niet hebt gereageerd.
     extra_invites = [d for d in coming if d['extra'] and d['extra_by'] != me and me not in d['responses']]
     ledger = stats()
+    saved = savings(ledger)
+    next_ride = coming[0] if coming else None
     return render_template('index.html', days=display, users=users, extra_invites=extra_invites,
                            set_for_me=set_for_me,
                            upcoming_extra=[d for d in coming if d['extra']],
                            max_extra=(today + timedelta(days=365)).isoformat(),
                            names={u['id']: u['name'] for u in users}, ledger=ledger,
-                           saved=savings(ledger),
+                           saved=saved, tangible=tangible(saved['total']) if saved else [],
+                           weather=weather_for(next_ride['date']) if next_ride else None,
+                           milestones=recent_milestones(), review_year=review_year(today),
                            since=date.fromisoformat(count_from()) if count_from() else None,
                            offset=offset, week_start=start, week_end=end,
                            active=enabled_days(), today=today, short=short,
                            changes=changes, forgotten=forgotten_rides(plan, today),
-                           next_ride=coming[0] if coming else None, coming=coming[1:5], week_of=lambda d: (monday(d) - monday(today)).days // 7)
+                           next_ride=next_ride, coming=coming[1:5], week_of=lambda d: (monday(d) - monday(today)).days // 7)
 
 
 CHANGE_VISIBLE = timedelta(hours=24)
@@ -892,6 +1122,7 @@ def confirm(ride_date):
     names = {u['id']: u['name'] for u in all_users()}
     audit('ride_confirm', f"{fmt(d)}: {names[driver]} reed, mee: "
                           + (', '.join(names[p] for p in sorted(passengers)) or 'niemand'))
+    check_milestones()
     flash('Rit opgeslagen! De planning voor de volgende dagen is bijgewerkt.', 'success')
     return back_to(ride_date)
 
@@ -1056,6 +1287,36 @@ def settings():
             db().commit()
             audit('settings_savings', f'{km:g} km per rit, 1 op {per_liter:g}, € {format_number(price, 2)} per liter')
             flash('Gegevens voor de besparing opgeslagen.', 'success')
+        elif action == 'holidays':
+            on = request.form.get('skip_holidays') == '1'
+            db().execute("INSERT INTO settings(key,value) VALUES ('skip_holidays',?) "
+                         "ON CONFLICT(key) DO UPDATE SET value=excluded.value", ('1' if on else '0',))
+            db().commit()
+            audit('settings_holidays', 'feestdagen overslaan' if on else 'feestdagen gewoon carpoolen')
+            flash('Feestdagen worden overgeslagen.' if on else 'Op feestdagen wordt gewoon gecarpoold.', 'success')
+        elif action == 'weather':
+            place = ' '.join(request.form.get('place', '').split())[:80]
+            if not place:
+                db().execute("DELETE FROM settings WHERE key IN ('weather_place','weather_lat','weather_lon')")
+                db().commit()
+                audit('settings_weather', 'uit')
+                flash('Het weer wordt niet meer getoond.', 'success')
+                return redirect(url_for('settings'))
+            try:
+                found = weer.geocode(place)
+            except Exception:  # noqa: BLE001 - weerdienst niet bereikbaar
+                flash('De weerdienst is nu niet bereikbaar. Probeer het straks nog eens.', 'error')
+                return redirect(url_for('settings'))
+            if not found:
+                flash(f'Plaats "{place}" niet gevonden. Probeer een grotere plaats in de buurt.', 'error')
+                return redirect(url_for('settings'))
+            label, lat, lon = found
+            for key, value in (('weather_place', label), ('weather_lat', str(lat)), ('weather_lon', str(lon))):
+                db().execute("INSERT INTO settings(key,value) VALUES (?,?) "
+                             "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+            db().commit()
+            audit('settings_weather', label)
+            flash(f'Het weer voor {label} staat nu bij de volgende rit.', 'success')
         elif action == 'add_user':
             name = clean_name(request.form.get('name', ''))
             pw = request.form.get('password', '')
@@ -1100,7 +1361,39 @@ def settings():
                            km_per_ride=f"{setting_number('km_per_ride', DEFAULT_KM_PER_RIDE):g}",
                            km_per_liter=f"{setting_number('km_per_liter', DEFAULT_KM_PER_LITER):g}",
                            fuel_price=f"{setting_number('fuel_price', DEFAULT_FUEL_PRICE):.2f}",
+                           skip_holidays=skip_holidays(), weather_place=(weather_place() or ('',))[0],
+                           next_holidays=upcoming_holidays(),
                            fmt_dt=lambda v: datetime.fromisoformat(v).strftime('%d-%m-%Y %H:%M'))
+
+
+def upcoming_holidays(today=None, count=4):
+    """Eerstvolgende feestdagen op een vaste carpooldag (voor de uitleg bij Instellingen)."""
+    today = today or date.today()
+    active = enabled_days()
+    days = sorted((d, n) for y in (today.year, today.year + 1) for d, n in feestdagen.holidays(y).items()
+                  if d >= today and d.weekday() in active)
+    return [{'label': fmt(d), 'name': n} for d, n in days[:count]]
+
+
+@app.route('/jaaroverzicht')
+@login_required
+def year_page():
+    default = review_year()
+    try:
+        year = int(request.args.get('jaar', default))
+    except ValueError:
+        year = default
+    if not 2000 <= year <= 2100:
+        year = default
+    years = sorted({int(iso[:4]) for iso in ride_history()} | {default}, reverse=True)
+    review = year_review(year, g.user['id'])
+    share = ''
+    if review:
+        t = review['total']
+        share = (f"🚗 Ons carpooljaar {year}: {t['rides']} ritten samen, {format_number(t['km'])} km, "
+                 f"€ {format_number(t['euros'])} en {format_number(t['co2'])} kg CO₂ bespaard! 🌱")
+    return render_template('jaaroverzicht.html', review=review, year=year, years=years, share=share,
+                           short=short)
 
 
 # --- Agenda-abonnement (iCalendar) -----------------------------------------------
@@ -1395,6 +1688,11 @@ def collect_notifications(now, actors=()):
     Houdt in push_known/push_sent bij wat al gemeld is, zodat niemand dubbel een melding krijgt.
     """
     today = now.date()
+    check_milestones(now)
+    fresh = [r['key'] for r in db().execute('SELECT key FROM milestones WHERE announced=0 ORDER BY reached_at')]
+    if fresh:
+        db().execute('UPDATE milestones SET announced=1 WHERE announced=0')
+        db().commit()
     subscribed = [r['user_id'] for r in db().execute('SELECT DISTINCT user_id FROM push_subscriptions')]
     if not subscribed:
         return []
@@ -1403,6 +1701,14 @@ def collect_notifications(now, actors=()):
     by_iso = {d['iso']: d for d in plan}
     sent_keys = {(r['user_id'], r['kind'], r['ride_date']) for r in db().execute('SELECT * FROM push_sent')}
     out = []
+    if fresh:   # 0. Nieuwe mijlpaal: iedereen een feestelijke melding
+        best = best_milestones(fresh)
+        title = '🎉 Mijlpaal: ' + milestone_text(best[0]) if len(best) == 1 else '🎉 Nieuwe mijlpalen!'
+        lines = [milestone_text(k) for k in best] if len(best) > 1 else []
+        saved = savings(stats())
+        lines += [t for _, t in tangible(saved['total'])[:1]] if saved else []
+        out += [(uid, {'title': title, 'body': '\n'.join(lines) or 'Goed bezig samen!', 'url': '/', 'tag': 'mijlpaal'})
+                for uid in subscribed]
 
     def mark(uid, kind, iso):
         db().execute('INSERT OR IGNORE INTO push_sent(user_id,kind,ride_date,sent_at) VALUES (?,?,?,?)',
@@ -1460,6 +1766,9 @@ def collect_notifications(now, actors=()):
     # 4. De avond ervoor: wie rijdt er morgen?
     tomorrow = by_iso.get((today + timedelta(days=1)).isoformat())
     if tomorrow and not tomorrow['done'] and dt_time(19, 0) <= now.time() < dt_time(23, 0):
+        weather_tomorrow = None
+        if any((uid, 'morgen', tomorrow['iso']) not in sent_keys for uid in subscribed):
+            weather_tomorrow = weather_for(tomorrow['date'], wait=True)
         for uid in subscribed:
             if (uid, 'morgen', tomorrow['iso']) in sent_keys:
                 continue
@@ -1474,6 +1783,8 @@ def collect_notifications(now, actors=()):
                 msg = {'title': 'Ga je morgen naar kantoor?', 'body': 'Vul het even in, dan weet iedereen wie er rijdt.'}
             else:
                 continue        # gaat niet, of alleen: geen melding (kan later op de avond nog veranderen)
+            if weather_tomorrow:
+                msg['body'] += '\n' + weather_short(weather_tomorrow)
             out.append((uid, dict(msg, url=f"/#day-{tomorrow['iso']}", tag=f"morgen-{tomorrow['iso']}")))
             mark(uid, 'morgen', tomorrow['iso'])
 

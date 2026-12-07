@@ -85,19 +85,53 @@
     el.textContent = before + '0' + rest;
     requestAnimationFrame(step);
   }
-  var savings = document.querySelector('.savings');
-  if (savings) {
-    var reveal = function () {
-      savings.classList.add('inview');
-      savings.querySelectorAll('[data-count]').forEach(countUp);
-    };
-    if ('IntersectionObserver' in window) {
-      var io = new IntersectionObserver(function (entries) {
-        if (entries[0].isIntersecting) { io.disconnect(); reveal(); }
-      }, { threshold: 0.35 });
-      io.observe(savings);
-    } else reveal();
+  // Blokken die binnenkomen als je erheen scrolt: besparing en de dia's van het jaaroverzicht.
+  function reveal(el) {
+    el.classList.add('inview');
+    el.querySelectorAll('[data-count]').forEach(countUp);
   }
+  var revealing = document.querySelectorAll('.savings, .yr-slide');
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { io.unobserve(e.target); reveal(e.target); }
+      });
+    }, { threshold: 0.25 });
+    revealing.forEach(function (el) { io.observe(el); });
+  } else revealing.forEach(reveal);
+
+  // Mijlpaal: banner met confetti (één keer per apparaat), wegklikken onthouden.
+  var ms = document.querySelector('.milestone');
+  if (ms) {
+    var msKey = ms.getAttribute('data-milestone'), seen = {};
+    try { seen = JSON.parse(localStorage.getItem('milestones') || '{}'); } catch (e) {}
+    if (seen[msKey] !== 'weg') {
+      ms.classList.add('show');
+      if (!seen[msKey]) {
+        setTimeout(confetti, 400);
+        seen[msKey] = 'gevierd';
+        try { localStorage.setItem('milestones', JSON.stringify(seen)); } catch (e) {}
+      }
+    }
+    ms.querySelector('.milestone-close').addEventListener('click', function () {
+      ms.classList.remove('show');
+      seen[msKey] = 'weg';
+      try { localStorage.setItem('milestones', JSON.stringify(seen)); } catch (e) {}
+    });
+  }
+
+  // Jaaroverzicht: confetti bij openen en een deelknop (WhatsApp e.d. via het deelmenu van de telefoon).
+  if (document.querySelector('.yr-hero')) setTimeout(confetti, 500);
+  var share = document.getElementById('yr-share');
+  if (share) share.addEventListener('click', function () {
+    var text = share.getAttribute('data-share');
+    burst(share);
+    if (navigator.share) {
+      navigator.share({ text: text }).catch(function () {});
+    } else if (navigator.clipboard) {
+      navigator.clipboard.writeText(text).then(function () { share.textContent = '✓ Gekopieerd, plak het in de groepsapp'; });
+    }
+  });
 
   // Stand: balkjes "Zelf gereden" lopen vol als je het blok openklapt.
   document.querySelectorAll('details.stats-more').forEach(function (d) {

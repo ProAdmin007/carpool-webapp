@@ -80,6 +80,16 @@
   {%- else %}<span class="pill ask">Invullen</span>{% endif -%}
 {% endmacro %}
 
+{% if milestones %}
+<section class="card milestone" data-milestone="{{ milestones|map(attribute='key')|join(',') }}">
+  <button type="button" class="push-dismiss milestone-close" aria-label="Sluiten">×</button>
+  <div class="milestone-badge" aria-hidden="true">🏆</div>
+  <div class="milestone-body">
+    <span class="eyebrow">{{ 'Mijlpaal bereikt' if milestones|length == 1 else 'Mijlpalen bereikt' }}</span>
+    <ul>{% for m in milestones %}<li>🎉 <strong>{{ m.text }}</strong></li>{% endfor %}</ul>
+  </div>
+</section>
+{% endif %}
 {% if next_ride %}
 {% set nr = next_ride %}
 <section class="card next-ride {% if nr.driver == me.id %}is-me{% endif %}">
@@ -98,6 +108,7 @@
     {% set missing = users|rejectattr('id', 'in', nr.responses.keys()|list)|map(attribute='name')|list %}
     {% if missing %}<span class="muted"> · nog niet ingevuld: {{ missing|join(', ') }}</span>{% endif %}
   </p>
+  {% if weather %}<p class="weather" title="Verwachting om 8:00 in {{ weather.place }}"><span class="weather-icon" aria-hidden="true">{{ weather.emoji }}</span> <strong>{{ weather.temp }}°</strong> {{ weather.text }}{% if weather.rain is not none and weather.rain >= 30 %} · ☔ {{ weather.rain }}% kans op regen{% endif %} <span class="muted">om 8:00</span></p>{% endif %}
   {% if nr.driver %}<div class="road" aria-hidden="true"><span class="road-car">🚗</span></div>{% endif %}
   {% if nr.can_confirm %}
   <a class="primary full next-btn" href="#day-{{ nr.iso }}">Rit afronden: wie reed er?</a>
@@ -227,7 +238,26 @@
 {% endmacro %}
 <div class="cards">
 {% for day in days %}
-  {% if day.done %}
+  {% if day.holiday_only %}
+  {#- Vaste dag die vervalt door een feestdag. Toch naar kantoor? Dan wordt het een extra dag. -#}
+  <article class="card day day-compact holiday-card" id="day-{{ day.iso }}">
+    <div class="compact-row">
+      <span class="done-check holiday" aria-hidden="true">🎉</span>
+      <div class="done-main">
+        <strong>{{ weekdays[day.date.weekday()] }} {{ short(day.date) }}</strong>
+        <small>{{ day.holiday }}: geen carpool</small>
+      </div>
+      <div class="done-side">
+        {% if not day.past %}
+        <form method="post" action="{{ url_for('add_extra_day') }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="day" value="{{ day.iso }}">
+          <button class="linkbtn">Toch naar kantoor?</button>
+        </form>
+        {% else %}<span class="status">Feestdag</span>{% endif %}
+      </div>
+    </div>
+  </article>
+  {% elif day.done %}
   {#- Afgeronde rit: compact, één kaartje met wie reed en wie mee was. -#}
   <article class="card day day-compact" id="day-{{ day.iso }}">
     <div class="compact-row">
@@ -269,7 +299,7 @@
   <article class="card day {% if day.today %}is-today{% endif %}" id="day-{{ day.iso }}">
     <div class="day-top">
       <div>
-        <span class="eyebrow">{{ 'Vandaag' if day.today else ('Afgerond' if day.done else ('Geweest' if day.past else ('Extra dag' if day.extra else 'Kantoordag'))) }}</span>
+        <span class="eyebrow">{{ 'Vandaag' if day.today else ('Afgerond' if day.done else ('Geweest' if day.past else (('Extra dag · ' ~ day.holiday if day.holiday else 'Extra dag') if day.extra else 'Kantoordag'))) }}</span>
         <h2>{{ day.label }}</h2>
       </div>
       {% if day.done %}{% if since and day.date < since %}<span class="status">Telt niet mee</span>{% else %}<span class="status completed">Afgerond</span>{% endif %}
@@ -345,7 +375,7 @@
     {% endif %}
 
     {% if day.extra and not day.done and not day.past %}
-    <div class="day-extra-remove"><span class="muted">Extra dag{% if day.extra_by %}, toegevoegd door {{ 'jou' if day.extra_by == me.id else names.get(day.extra_by, 'een collega') }}{% endif %}</span>{{ remove_extra_form(day, offset) }}</div>
+    <div class="day-extra-remove"><span class="muted">Extra dag{% if day.holiday %} ({{ day.holiday }}){% endif %}{% if day.extra_by %}, toegevoegd door {{ 'jou' if day.extra_by == me.id else names.get(day.extra_by, 'een collega') }}{% endif %}</span>{{ remove_extra_form(day, offset) }}</div>
     {% endif %}
   </article>
   {% endif %}
@@ -385,9 +415,14 @@
     {% endfor %}
     </tbody>
   </table>
+  {% if tangible %}
+  <ul class="tangible">{% for icon, line in tangible %}<li><span aria-hidden="true">{{ icon }}</span> {{ line }}</li>{% endfor %}</ul>
+  {% endif %}
   <p class="muted minor">Elke keer dat je meerijdt, blijft je eigen auto thuis. Uitgaande van {{ saved.km_per_ride|nl }} km per rit (heen en terug), een verbruik van 1 op {{ saved.km_per_liter|nl }}, € {{ saved.fuel_price|nl(2) }} per liter en 2,3 kg CO₂ per liter benzine.{% if since %} Vanaf {{ short(since) }}.{% endif %}</p>
 </section>
 {% endif %}
+{% set review_season = today.month in (12, 1) %}
+<a class="card cal-link{% if review_season %} year-teaser{% endif %}" href="{{ url_for('year_page') }}"><span>{{ '🎁' if review_season else '📊' }}</span><span><strong>{% if review_season %}Jullie carpooljaar {{ review_year }} staat klaar!{% else %}Jaaroverzicht {{ review_year }}{% endif %}</strong><br><small class="muted">Ritten, kilometers, besparing en wie het vaakst reed.</small></span><span class="cal-arrow">›</span></a>
 <a class="card cal-link" href="{{ url_for('calendar_page') }}"><span>📅</span><span><strong>Ritten in je eigen agenda</strong><br><small class="muted">Google, Outlook of iPhone. Synchroniseert vanzelf.</small></span><span class="cal-arrow">›</span></a>
 <a class="card cal-link" href="{{ url_for('notifications_page') }}"><span>🔔</span><span><strong>Meldingen op je telefoon</strong><br><small class="muted">Weet meteen wanneer jij moet rijden.</small></span><span class="cal-arrow">›</span></a>
 <a class="card cal-link" href="{{ url_for('feedback') }}"><span>💬</span><span><strong>Feedback of een idee?</strong><br><small class="muted">Laat weten wat beter kan.</small></span><span class="cal-arrow">›</span></a>

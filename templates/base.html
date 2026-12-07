@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
   <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
   <meta name="apple-mobile-web-app-title" content="Meerijden">
-  <script nonce="{{ csp_nonce }}">try{var t=localStorage.getItem('themeMode');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;localStorage.removeItem('theme')}catch(e){}try{if(!sessionStorage.getItem('introSeen')){document.documentElement.classList.add('intro');sessionStorage.setItem('introSeen','1')}}catch(e){}</script>
+  <script nonce="{{ csp_nonce }}">try{var t=localStorage.getItem('themeMode');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;localStorage.removeItem('theme')}catch(e){}document.documentElement.classList.add('js');try{if(!sessionStorage.getItem('introSeen')){document.documentElement.classList.add('intro');sessionStorage.setItem('introSeen','1')}}catch(e){}</script>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <script nonce="{{ csp_nonce }}" src="{{ url_for('static', filename='fx.js') }}" defer></script>
 </head>

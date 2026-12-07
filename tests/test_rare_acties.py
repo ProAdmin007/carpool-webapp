@@ -58,10 +58,12 @@ def fresh():
     with A.app.app_context():
         A.init_db()
         db = A.db()
-        for t in ('ride_passengers', 'rides', 'attendance', 'seen_plan', 'feedback', 'audit_log', 'extra_days', 'attendance_set_by', 'push_subscriptions', 'push_known', 'push_sent', 'cal_fetches', 'users'):
+        for t in ('ride_passengers', 'rides', 'attendance', 'seen_plan', 'feedback', 'audit_log', 'extra_days', 'attendance_set_by', 'push_subscriptions', 'push_known', 'push_sent', 'cal_fetches', 'milestones', 'users'):
             db.execute(f'DELETE FROM {t}')
         db.execute("DELETE FROM settings WHERE key != 'weekdays'")
         db.execute("UPDATE settings SET value='0,3' WHERE key='weekdays'")
+        # Feestdagen uit, zodat tests met datums rond vandaag niet toevallig op een feestdag vallen.
+        db.execute("INSERT INTO settings(key,value) VALUES ('skip_holidays','0')")
         db.execute("DELETE FROM sqlite_sequence WHERE name='users'")
         for name, admin in (('Anna', 1), ('Bas', 0), ('Chris', 0)):
             db.execute('INSERT INTO users(name,password_hash,is_admin) VALUES (?,?,?)',

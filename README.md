@@ -160,7 +160,15 @@ docker compose cp carpool:/data/backup.sqlite3 ./backup.sqlite3
 
 Voorbeeld: Anna rijdt met Bas en Chris. Daarna rijdt Bas of Chris (allebei 0 keer gereden), en daarna de ander. Rijden Bas en Chris tussendoor met z'n tweeën, dan telt dat ook als een keer rijden.
 
-**Samen bespaard:** onder de stand staat hoeveel benzine, geld en CO₂ jullie besparen, in totaal en per persoon. Elke keer dat iemand meerijdt, blijft zijn eigen auto thuis. De beheerder vult onder **Instellingen → Besparing** de afstand per rit (heen en terug), het verbruik en de benzineprijs in (standaard 140 km, 1 op 20 en € 1,95 per liter). De app rekent met 2,3 kg CO₂ per liter benzine.
+**Samen bespaard:** onder de stand staat hoeveel benzine, geld en CO₂ jullie besparen, in totaal en per persoon. Elke keer dat iemand meerijdt, blijft zijn eigen auto thuis. De beheerder vult onder **Instellingen → Besparing** de afstand per rit (heen en terug), het verbruik en de benzineprijs in (standaard 140 km, 1 op 20 en € 1,95 per liter). De app rekent met 2,3 kg CO₂ per liter benzine. Eronder staat de besparing in iets wat je je kunt voorstellen: hoeveel bomen die CO₂ in een jaar opnemen, hoe vaak je naar Parijs en terug had kunnen rijden en hoeveel cappuccino's je van het bespaarde geld kunt kopen.
+
+**Mijlpalen:** bij 10, 25, 50 … ritten samen, 100, 250, 500 … kg CO₂, € 100, € 250 … en 1.000, 2.500 … km verschijnt bovenaan de planning een week lang een banner met confetti. Wie meldingen aan heeft, krijgt een feestelijke melding. Mijlpalen die al bereikt waren toen deze functie erbij kwam, krijgen geen melding.
+
+**Jaaroverzicht:** onderaan de planning staat het **Jaaroverzicht** (in december en januari extra opvallend). Het laat het hele jaar zien: aantal ritten, kilometers, euro's en CO₂, de chauffeur van het jaar, de vaste meerijder, het beste duo, de drukste maand, de langste reeks weken op rij en jouw eigen jaar. Met **Deel ons carpooljaar** deel je een samenvatting, bijvoorbeeld in de groepsapp. Het overzicht telt alle afgeronde ritten van dat jaar met minstens één meerijder, ook die van vóór de startdatum van de telling.
+
+**Weer:** vult de beheerder onder **Instellingen → Weer** de plaats van kantoor in, dan staat bij de volgende rit het weer rond 8:00 uur, en in de melding van de avond ervoor ook. De verwachting komt van [Open-Meteo](https://open-meteo.com) (gratis, zonder account) en wordt een uur bewaard. Is de weerdienst niet bereikbaar, dan toont de app gewoon geen weer.
+
+**Feestdagen:** op Nieuwjaarsdag, Tweede Paasdag, Koningsdag, Hemelvaartsdag, Tweede Pinksterdag en Eerste en Tweede Kerstdag (en Bevrijdingsdag in lustrumjaren) vervalt de vaste carpooldag. In de planning staat dan een klein kaartje met de naam van de feestdag. Toch naar kantoor? Tik op **Toch naar kantoor?**: de dag wordt een extra dag. De beheerder kan dit uitzetten onder **Instellingen → Feestdagen**.
 
 **Voor een collega invullen:** vergeten in te vullen? Onder "Gaan naar kantoor" kan iedereen via **Aanpassen voor een collega** een ander op *Gaat* of *Gaat niet* zetten. Bij de naam staat dan "· door …", de collega ziet bovenaan wie het aanpaste (en krijgt een melding) en kan het zelf terugzetten. Het staat ook in het auditlog.
 
@@ -186,7 +194,8 @@ Onderaan de planning staat **🔔 Meldingen op je telefoon**. Daar zet je per ap
 - als de planning verandert en jij moet nu rijden, of juist niet meer (de komende 8 dagen);
 - de avond ervoor vanaf 19:00: wie er morgen rijdt, of de vraag of je morgen gaat als je dat nog niet hebt ingevuld;
 - na de rit vanaf 17:30: de vraag wie er gereden heeft, als dat nog niet is ingevuld;
-- als een collega een extra dag toevoegt, of jou aan- of afmeldt voor een dag.
+- als een collega een extra dag toevoegt, of jou aan- of afmeldt voor een dag;
+- als jullie samen een mijlpaal bereiken.
 
 Wat je zelf aanpast, krijg je niet nog eens als melding. Elke melding wordt maar één keer gestuurd.
 
@@ -207,7 +216,7 @@ De beheerder vindt onder **Instellingen → 📋 Auditlog bekijken** wie wat hee
 - **Inloggen:** ingelogd, mislukte pogingen (met de naam die werd geprobeerd), blokkades en uitloggen.
 - **Ritten:** rit afgerond (wie reed, wie reed mee), ongedaan gemaakt, niet gereden.
 - **Aanwezigheid:** Ja/Nee per dag.
-- **Instellingen:** carpooldagen, startdatum van de telling, collega toegevoegd, wachtwoord van een collega gereset.
+- **Instellingen:** carpooldagen, startdatum van de telling, besparing, feestdagen, plaats voor het weer, collega toegevoegd, wachtwoord van een collega gereset.
 - **Account:** eigen wachtwoord gewijzigd, nieuwe agendalink, meldingen aan- of uitgezet, wachtwoord gereset via `reset_wachtwoord.py`.
 - **Feedback:** verstuurd, afgehandeld of heropend.
 
@@ -221,6 +230,9 @@ Per regel worden het IP-adres en het soort apparaat (iPhone, Android, Windows, �
 
 - `app.py` – alle Flask-routes, SQLite-database, authenticatie, eerlijke planning (`Ledger` + `plan_for`) en wanneer er meldingen komen
 - `push.py` – Web Push versturen (VAPID en versleuteling)
+- `feestdagen.py` – Nederlandse feestdagen (met de datum van Pasen)
+- `weer.py` – weersverwachting via Open-Meteo, met cache
+- `static/fx.js` – animaties (confetti, tellers, balkjes); uit bij "minder beweging"
 - `static/sw.js` – service worker die meldingen op het apparaat toont
 - `start.bat` – dubbelklik-start voor Windows
 - `start.py` – Waitress-webserver (met `TRUST_PROXY=1` achter een reverse proxy)
@@ -257,7 +269,7 @@ De SBOM beschrijft de Python-pakketten van de app. Wil je ook de onderdelen van 
 
 ## Mogelijke uitbreidingen
 
-Automatische herinnering om de volgende week in te vullen, feestdagen/vakanties, of apart rijden voor heen- en terugreis. Begin met deze simpele variant om te zien hoe jullie hem gebruiken.
+Automatische herinnering om de volgende week in te vullen, vakanties, of apart rijden voor heen- en terugreis. Begin met deze simpele variant om te zien hoe jullie hem gebruiken.
 
 ## ☕ Support
 

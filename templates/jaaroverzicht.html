@@ -1,0 +1,88 @@
+{% extends 'base.html' %}
+{% block content %}
+<a class="back" href="{{ url_for('index') }}">← Terug naar planning</a>
+<div class="yr">
+  <div class="yr-head">
+    <span class="eyebrow">Jaaroverzicht</span>
+    <h1>Ons carpooljaar {{ year }}</h1>
+    {% if years|length > 1 %}
+    <nav class="yr-years" aria-label="Kies een jaar">{% for y in years %}<a href="{{ url_for('year_page', jaar=y) }}" class="{{ 'on' if y == year }}">{{ y }}</a>{% endfor %}</nav>
+    {% endif %}
+  </div>
+
+  {% if not review %}
+  <section class="card yr-slide">
+    <div class="yr-emoji">🚗</div>
+    <p class="yr-lead">In {{ year }} is er nog niet samen gereden. Zodra jullie ritten afronden, vult dit overzicht zich vanzelf.</p>
+  </section>
+  {% else %}
+  {% set t = review.total %}
+  <section class="card yr-slide yr-hero">
+    <div class="yr-emoji">🚗</div>
+    <p class="yr-kicker">Samen in de auto</p>
+    <p class="yr-big"><span data-count="{{ t.rides }}">{{ t.rides }}</span> <small>{{ 'rit' if t.rides == 1 else 'ritten' }}</small></p>
+    <p class="yr-lead">De eerste was op {{ short(review.first) }}. Daarna ging het hard.</p>
+  </section>
+
+  <section class="card yr-slide yr-green">
+    <div class="yr-emoji">🌱</div>
+    <p class="yr-kicker">Samen bespaard</p>
+    <div class="yr-grid">
+      <p><strong data-count="{{ t.euros }}">€ {{ t.euros|nl }}</strong><small>aan benzine</small></p>
+      <p><strong data-count="{{ t.co2 }}">{{ t.co2|nl }} kg</strong><small>CO₂</small></p>
+      <p><strong data-count="{{ t.km }}">{{ t.km|nl }}</strong><small>km niet gereden</small></p>
+      <p><strong data-count="{{ t.liters }}">{{ t.liters|nl }} l</strong><small>benzine</small></p>
+    </div>
+    {% if review.tangible %}<ul class="tangible">{% for icon, line in review.tangible %}<li><span aria-hidden="true">{{ icon }}</span> {{ line }}</li>{% endfor %}</ul>{% endif %}
+  </section>
+
+  <section class="card yr-slide yr-gold">
+    <div class="yr-emoji">🏆</div>
+    <p class="yr-kicker">De prijzen</p>
+    <ul class="yr-awards">
+      <li><span class="yr-award-icon">🚘</span><span><small>Chauffeur van het jaar</small><strong>{{ review.driver.names }}</strong><em>{{ review.driver.count }}× gereden</em></span></li>
+      {% if review.rider %}<li><span class="yr-award-icon">🎒</span><span><small>Vaste meerijder</small><strong>{{ review.rider.names }}</strong><em>{{ review.rider.count }}× meegereden</em></span></li>{% endif %}
+      <li><span class="yr-award-icon">💚</span><span><small>Trouwste carpooler</small><strong>{{ review.loyal.names }}</strong><em>{{ review.loyal.count }}× mee</em></span></li>
+      <li><span class="yr-award-icon">👯</span><span><small>Beste duo</small><strong>{{ review.duo.names }}</strong><em>{{ review.duo.count }}× samen in de auto</em></span></li>
+    </ul>
+  </section>
+
+  <section class="card yr-slide yr-blue">
+    <div class="yr-emoji">📅</div>
+    <p class="yr-kicker">Opvallend</p>
+    <div class="yr-grid">
+      <p><strong>{{ review.month.name|capitalize }}</strong><small>drukste maand: {{ review.month.count }} {{ 'rit' if review.month.count == 1 else 'ritten' }}</small></p>
+      <p><strong data-count="{{ review.streak }}">{{ review.streak }} {{ 'week' if review.streak == 1 else 'weken' }}</strong><small>langste reeks op rij</small></p>
+    </div>
+  </section>
+
+  {% if review.me %}
+  {% set m = review.me %}
+  <section class="card yr-slide yr-me">
+    <div class="yr-emoji">⭐</div>
+    <p class="yr-kicker">Jouw jaar, {{ me.name }}</p>
+    <div class="yr-grid">
+      <p><strong data-count="{{ m.drives }}">{{ m.drives }}×</strong><small>zelf gereden</small></p>
+      <p><strong data-count="{{ m.along }}">{{ m.along }}×</strong><small>meegereden</small></p>
+      <p><strong data-count="{{ m.euros }}">€ {{ m.euros|nl }}</strong><small>bespaard</small></p>
+      <p><strong data-count="{{ m.co2 }}">{{ m.co2|nl }} kg</strong><small>CO₂ bespaard</small></p>
+    </div>
+    {% if m.buddy %}<p class="yr-lead">Het vaakst zat je met <strong>{{ m.buddy }}</strong> in de auto: {{ m.buddy_count }} keer.</p>{% endif %}
+  </section>
+  {% endif %}
+
+  <section class="card yr-slide">
+    <p class="yr-kicker">Iedereen op een rij</p>
+    <table class="scoreboard yr-table">
+      <thead><tr><th></th><th>Gereden</th><th>Mee</th><th>Bespaard</th><th>CO₂</th></tr></thead>
+      <tbody>{% for p in review.people %}<tr><td>{{ p.name }}</td><td><strong>{{ p.drives }}</strong></td><td>{{ p.along }}</td><td class="money">€ {{ p.euros|nl }}</td><td>{{ p.co2|nl }} kg</td></tr>{% endfor %}</tbody>
+    </table>
+    <p class="muted minor">Alle afgeronde ritten in {{ year }} met minstens één meerijder. Bespaard: elke keer dat je meerijdt, blijft je eigen auto thuis ({{ review.km_per_ride|nl }} km heen en terug).</p>
+  </section>
+
+  <div class="yr-share">
+    <button type="button" class="primary" id="yr-share" data-share="{{ share }}">📤 Deel ons carpooljaar</button>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
