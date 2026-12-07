@@ -327,21 +327,31 @@ def test_besparing_per_persoon_en_totaal():
     assert s['per_user'][1]['liters'] == 7 and round(s['per_user'][1]['co2'], 1) == 16.1
     assert s['per_user'][2]['rides'] == 0, 'de chauffeur liet zijn auto niet thuis'
     assert s['total']['km'] == 280 and round(s['total']['co2'], 1) == 32.2
+    assert round(s['per_user'][1]['euros'], 2) == 13.65, '7 liter x € 1,95'
+    assert s['per_user'][2]['euros'] == 0 and round(s['total']['euros'], 2) == 27.3
     page = text(c.get(f'/?week={(A.monday(PAST) - A.monday(date.today())).days // 7}'))
     assert 'Samen bespaard' in page and '32 kg CO₂' in page
+    assert '€ 27' in page and '€ 14' in page and '€ 1,95 per liter' in page
 
 
 def test_besparing_instellen():
     fresh()
     c, _ = login('Anna')
-    post(c, '/settings', action='savings', km_per_ride='100', km_per_liter='10')
+    post(c, '/settings', action='savings', km_per_ride='100', km_per_liter='10', fuel_price='2,10')
     with A.app.test_request_context():
         assert A.setting_number('km_per_ride', 0) == 100 and A.setting_number('km_per_liter', 0) == 10
-    for bad in (('0', '10'), ('100', 'x'), ('100', '0'), ('99999', '10')):
-        r = post(c, '/settings', action='savings', km_per_ride=bad[0], km_per_liter=bad[1])
+        assert A.setting_number('fuel_price', 0) == 2.1, 'komma als decimaalteken werkt'
+    for bad in (('0', '10', '2'), ('100', 'x', '2'), ('100', '0', '2'), ('99999', '10', '2'),
+                ('100', '10', '0'), ('100', '10', '-1'), ('100', '10', 'gratis'), ('100', '10', '50')):
+        r = post(c, '/settings', action='savings', km_per_ride=bad[0], km_per_liter=bad[1], fuel_price=bad[2])
         assert r.status_code in (200, 302)
     with A.app.test_request_context():
         assert A.setting_number('km_per_ride', 0) == 100, 'foute invoer verandert niets'
+        assert A.setting_number('fuel_price', 0) == 2.1, 'foute prijs verandert niets'
+    post(c, '/settings', action='savings', km_per_ride='100', km_per_liter='10')
+    with A.app.test_request_context():
+        assert A.setting_number('fuel_price', 0) == 2.1, 'zonder prijs blijft de oude prijs staan'
+    assert '2.10' in text(c.get('/settings'))
     b, _ = login('Bas')
     assert post(b, '/settings', action='savings', km_per_ride='1', km_per_liter='1').status_code in (302, 403)
     with A.app.test_request_context():

@@ -293,6 +293,16 @@ def shared():
             'csp_nonce': g.get('csp_nonce', ''), 'open_feedback': open_feedback}
 
 
+@app.url_defaults
+def static_version(endpoint, values):
+    """Versie (wijzigingstijd) achter /static-links, zodat telefoons en Cloudflare na een update de nieuwe CSS/JS laden."""
+    if endpoint == 'static' and 'filename' in values and 'v' not in values:
+        try:
+            values['v'] = int((Path(app.static_folder) / values['filename']).stat().st_mtime)
+        except OSError:
+            pass
+
+
 FRACTION_GLYPHS = {Fraction(1, 2): '½', Fraction(1, 3): '⅓', Fraction(2, 3): '⅔', Fraction(1, 4): '¼',
                    Fraction(3, 4): '¾', Fraction(1, 5): '⅕', Fraction(2, 5): '⅖', Fraction(3, 5): '⅗',
                    Fraction(4, 5): '⅘', Fraction(1, 6): '⅙', Fraction(5, 6): '⅚'}
@@ -529,6 +539,7 @@ def stats():
 CO2_PER_LITER = 2.3   # kg CO2 per liter benzine (directe uitstoot)
 DEFAULT_KM_PER_RIDE = 140
 DEFAULT_KM_PER_LITER = 20
+DEFAULT_FUEL_PRICE = 1.95   # euro per liter benzine (Euro 95), aan te passen bij Instellingen
 
 
 def setting_number(key, default):
@@ -540,18 +551,20 @@ def setting_number(key, default):
 
 
 def savings(ledger):
-    """Bespaarde kilometers, liters benzine en kg CO2: per persoon (keren meegereden) en in totaal."""
+    """Bespaarde kilometers, liters benzine, euro's en kg CO2: per persoon (keren meegereden) en in totaal."""
     km = setting_number('km_per_ride', DEFAULT_KM_PER_RIDE)
     per_liter = setting_number('km_per_liter', DEFAULT_KM_PER_LITER)
+    price = setting_number('fuel_price', DEFAULT_FUEL_PRICE)
     if km <= 0 or per_liter <= 0:
         return None
 
     def calc(rides):
         liters = rides * km / per_liter
-        return {'rides': rides, 'km': rides * km, 'liters': liters, 'co2': liters * CO2_PER_LITER}
+        return {'rides': rides, 'km': rides * km, 'liters': liters, 'co2': liters * CO2_PER_LITER,
+                'euros': liters * price}
     per_user = {u: calc(n) for u, n in ledger.rides_along.items()}
     return {'per_user': per_user, 'total': calc(sum(ledger.rides_along.values())),
-            'km_per_ride': km, 'km_per_liter': per_liter}
+            'km_per_ride': km, 'km_per_liter': per_liter, 'fuel_price': price}
 
 
 def clean_name(raw):
@@ -582,7 +595,7 @@ AUDIT_ACTIONS = {   # actie: (categorie, omschrijving)
     'extra_day_remove': ('Ritten', 'Extra dag verwijderd'),
     'settings_days': ('Instellingen', 'Carpooldagen gewijzigd'),
     'settings_count_from': ('Instellingen', 'Startdatum telling gewijzigd'),
-    'settings_savings': ('Instellingen', 'Afstand en verbruik gewijzigd'),
+    'settings_savings': ('Instellingen', 'Afstand, verbruik en benzineprijs gewijzigd'),
     'user_add': ('Instellingen', 'Collega toegevoegd'),
     'password_reset': ('Instellingen', 'Wachtwoord van collega gereset'),
     'feedback_sent': ('Feedback', 'Feedback verstuurd'),
@@ -1029,16 +1042,19 @@ def settings():
             try:
                 km = float(request.form.get('km_per_ride', '').replace(',', '.'))
                 per_liter = float(request.form.get('km_per_liter', '').replace(',', '.'))
-                if not (0 < km <= 2000 and 1 <= per_liter <= 100):
+                raw_price = request.form.get('fuel_price', '').strip().replace(',', '.')
+                price = float(raw_price) if raw_price else setting_number('fuel_price', DEFAULT_FUEL_PRICE)
+                if not (0 < km <= 2000 and 1 <= per_liter <= 100 and 0 < price <= 10):
                     raise ValueError
             except ValueError:
-                flash('Vul een afstand (1 tot 2000 km) en een verbruik (1 op 1 tot 1 op 100) in.', 'error')
+                flash('Vul een afstand (1 tot 2000 km), een verbruik (1 op 1 tot 1 op 100) '
+                      'en een benzineprijs (tot € 10 per liter) in.', 'error')
                 return redirect(url_for('settings'))
-            for key, value in (('km_per_ride', km), ('km_per_liter', per_liter)):
+            for key, value in (('km_per_ride', km), ('km_per_liter', per_liter), ('fuel_price', price)):
                 db().execute("INSERT INTO settings(key,value) VALUES (?,?) "
                              "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, f'{value:g}'))
             db().commit()
-            audit('settings_savings', f'{km:g} km per rit, 1 op {per_liter:g}')
+            audit('settings_savings', f'{km:g} km per rit, 1 op {per_liter:g}, € {format_number(price, 2)} per liter')
             flash('Gegevens voor de besparing opgeslagen.', 'success')
         elif action == 'add_user':
             name = clean_name(request.form.get('name', ''))
@@ -1083,6 +1099,7 @@ def settings():
                            count_from=count_from(), today=date.today(), feedback=feedback,
                            km_per_ride=f"{setting_number('km_per_ride', DEFAULT_KM_PER_RIDE):g}",
                            km_per_liter=f"{setting_number('km_per_liter', DEFAULT_KM_PER_LITER):g}",
+                           fuel_price=f"{setting_number('fuel_price', DEFAULT_FUEL_PRICE):.2f}",
                            fmt_dt=lambda v: datetime.fromisoformat(v).strftime('%d-%m-%Y %H:%M'))
 
 

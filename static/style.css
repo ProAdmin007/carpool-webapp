@@ -68,7 +68,10 @@ table.scoreboard{border-collapse:collapse;font-size:13px}
 .stats-more .how p{margin:0 0 6px}
 .savings{margin-top:14px;padding:16px 24px}
 .savings h2{font-size:16px;margin:0 0 6px}
+.savings .savings-money{margin:0 0 2px;color:var(--text-2);font-size:15px}
+.savings .savings-money strong{font-size:28px;font-weight:850;letter-spacing:-.6px;color:var(--accent-text);margin-right:4px}
 .savings .savings-total{color:var(--text);margin:0 0 10px}
+.savings td.money{color:var(--accent-text);font-weight:750}
 .savings .savings-total strong{color:var(--accent-text)}
 /* Extra dag: duidelijke knop bovenaan, klapt open tot een klein formulier */
 .extra-day{margin:0 0 12px}
@@ -221,3 +224,82 @@ textarea{width:100%;border:1px solid var(--border);border-radius:10px;padding:12
 .mini-choice.selected.no{background:var(--neutral);border-color:var(--text-3);color:var(--neutral-text)}
 .others-list .minor{margin:2px 0 0}
 .set-by{font-weight:500;color:var(--text-3)}
+
+/* ── Animaties ── (zie static/fx.js; "minder beweging" op de telefoon zet ze uit) */
+@media (prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.25s}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes drop{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@keyframes pop{0%{transform:scale(1)}35%{transform:scale(1.07)}65%{transform:scale(.97)}100%{transform:scale(1)}}
+@keyframes dot-bounce{0%,100%{transform:none}40%{transform:translateY(-7px)}60%{transform:translateY(1px)}}
+@keyframes drive-in{0%{left:calc(100% + 8px)}80%{left:-3px}100%{left:2px}}
+@keyframes bump{0%,100%{transform:translateY(0)}25%{transform:translateY(-3px) rotate(-3deg)}50%{transform:translateY(0)}75%{transform:translateY(-1px)}}
+@keyframes dashes{from{background-position:0 50%}to{background-position:48px 50%}}
+@keyframes glow{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 35%,transparent)}70%,100%{box-shadow:0 0 0 12px transparent}}
+@keyframes grow{from{transform:scale(0) rotate(-20deg)}to{transform:none}}
+@keyframes sway{0%,100%{transform:rotate(0)}30%{transform:rotate(-9deg)}70%{transform:rotate(7deg)}}
+@keyframes wiggle{0%,100%{transform:none}20%{transform:rotate(-12deg)}40%{transform:rotate(10deg)}60%{transform:rotate(-6deg)}80%{transform:rotate(4deg)}}
+@keyframes spin{from{transform:rotate(-200deg) scale(.5)}to{transform:none}}
+@keyframes burst{from{transform:translate(-50%,-50%) scale(1);opacity:1}to{transform:translate(calc(var(--dx) - 50%),calc(var(--dy) - 50%)) scale(.2);opacity:0}}
+@keyframes fall{to{transform:translate(var(--x),110vh) rotate(var(--r))}}
+
+/* Eerste keer openen (per sessie): alles komt rustig binnen, kaart voor kaart. */
+.intro main.shell>*{animation:rise .55s cubic-bezier(.2,.8,.2,1) both}
+.intro main.shell>:nth-child(2){animation-delay:.05s}
+.intro main.shell>:nth-child(3){animation-delay:.1s}
+.intro main.shell>:nth-child(4){animation-delay:.15s}
+.intro main.shell>:nth-child(5){animation-delay:.2s}
+.intro main.shell>:nth-child(6){animation-delay:.25s}
+.intro main.shell>:nth-child(n+7){animation-delay:.3s}
+.intro .cards>.card{animation:rise .55s cubic-bezier(.2,.8,.2,1) both}
+.intro .cards>.card:nth-child(1){animation-delay:.25s}
+.intro .cards>.card:nth-child(2){animation-delay:.32s}
+.intro .cards>.card:nth-child(3){animation-delay:.39s}
+.intro .cards>.card:nth-child(n+4){animation-delay:.46s}
+.brand-dot{display:inline-block}
+.intro .brand-dot{animation:dot-bounce .6s ease .5s 2}
+
+/* Volgende rit: de auto rijdt het beeld in. */
+.road{position:relative;height:26px;margin:2px 0 12px;overflow:hidden;
+  background:repeating-linear-gradient(90deg,var(--border) 0 14px,transparent 14px 24px) 0 50%/48px 2px repeat-x;
+  animation:dashes .65s linear .2s 2}
+.next-ride.is-me .road{background-image:repeating-linear-gradient(90deg,color-mix(in srgb,var(--accent) 45%,transparent) 0 14px,transparent 14px 24px)}
+.road-car{position:absolute;left:2px;bottom:0;font-size:20px;line-height:26px;animation:drive-in 1.3s cubic-bezier(.25,.8,.3,1) .2s both}
+.road-car::after{content:'';position:absolute;inset:auto 0 3px;height:3px;border-radius:50%;background:var(--shadow)}
+.next-ride.is-me{animation:glow 2.2s ease-out .6s 3}
+.intro main.shell>.next-ride.is-me{animation:rise .55s cubic-bezier(.2,.8,.2,1) both,glow 2.2s ease-out .9s 3}
+.next-ride.is-me .road-car{animation:drive-in 1.3s cubic-bezier(.25,.8,.3,1) .2s both,bump .5s ease 1.5s 2}
+
+/* Knoppen reageren op je duim. */
+.choice-btn,.mini-choice,.primary,.secondary,.theme-btn{transition:transform .12s ease,background-color .2s,border-color .2s,color .2s}
+.choice-btn:active,.mini-choice:active,.primary:active,.secondary:active{transform:scale(.96)}
+.choice-btn.just,.mini-choice.just{animation:pop .45s ease}
+.theme-btn.spin{animation:spin .55s cubic-bezier(.3,1.5,.5,1)}
+.burst-dot{position:fixed;width:8px;height:8px;border-radius:50%;pointer-events:none;z-index:60;animation:burst .75s cubic-bezier(.15,.7,.3,1) forwards}
+.confetti{position:fixed;top:-16px;width:8px;height:14px;border-radius:2px;pointer-events:none;z-index:60;animation:fall var(--t) cubic-bezier(.3,.5,.6,1) var(--d) forwards}
+
+/* Meldingen en uitklapblokken. */
+.alert,.notice{animation:rise .4s cubic-bezier(.2,.8,.2,1) both}
+.notice.warn .notice-icon{animation:wiggle .7s ease .8s 2}
+details[open]>:not(summary){animation:drop .25s ease both}
+
+/* Stand: balkje dat vol loopt bij "Zelf gereden". */
+.pct-bar{display:block;height:4px;margin-top:4px;border-radius:4px;background:var(--neutral);overflow:hidden}
+.pct-bar>span{display:block;height:100%;width:0;border-radius:4px;background:var(--accent);transition:width .9s cubic-bezier(.2,.8,.2,1)}
+
+/* Besparing: het plantje groeit als je erheen scrolt. */
+.savings .leaf{display:inline-block;transform-origin:50% 90%}
+.savings.inview .leaf{animation:grow .7s cubic-bezier(.3,1.6,.5,1) both,sway 2.4s ease-in-out .7s 2}
+
+/* Links onderaan schuiven een tikje mee. */
+.cal-arrow{transition:transform .2s}
+@media (hover:hover){
+  .cal-link{transition:transform .2s,box-shadow .2s}
+  .cal-link:hover{transform:translateY(-2px);box-shadow:0 10px 28px color-mix(in srgb,var(--text) 10%,transparent)}
+  .cal-link:hover .cal-arrow{transform:translateX(4px)}
+}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+
+}

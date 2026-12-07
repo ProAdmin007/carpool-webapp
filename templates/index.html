@@ -98,6 +98,7 @@
     {% set missing = users|rejectattr('id', 'in', nr.responses.keys()|list)|map(attribute='name')|list %}
     {% if missing %}<span class="muted"> · nog niet ingevuld: {{ missing|join(', ') }}</span>{% endif %}
   </p>
+  {% if nr.driver %}<div class="road" aria-hidden="true"><span class="road-car">🚗</span></div>{% endif %}
   {% if nr.can_confirm %}
   <a class="primary full next-btn" href="#day-{{ nr.iso }}">Rit afronden: wie reed er?</a>
   {% else %}
@@ -360,7 +361,7 @@
     <tbody>
     {% set went = ledger.went %}{% set pct = ledger.driven_pct %}
     {% for u in users %}
-      <tr><td>{{ u.name }}</td><td><strong>{{ ledger.drives[u.id] }}</strong></td><td>{{ went[u.id] }}</td><td>{{ '%d%%'|format(pct[u.id]) if pct[u.id] is not none else '–' }}</td></tr>
+      <tr><td>{{ u.name }}</td><td><strong>{{ ledger.drives[u.id] }}</strong></td><td>{{ went[u.id] }}</td><td>{% if pct[u.id] is not none %}{{ '%d%%'|format(pct[u.id]) }}<span class="pct-bar"><span data-pct="{{ pct[u.id] }}"></span></span>{% else %}–{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -372,18 +373,19 @@
 </details>
 {% if saved and saved.total.rides %}
 <section class="card savings">
-  <h2>🌱 Samen bespaard</h2>
-  <p class="savings-total"><strong>{{ saved.total.co2|nl }} kg CO₂</strong> · {{ saved.total.liters|nl }} liter benzine · {{ saved.total.km|nl }} km</p>
+  <h2><span class="leaf" aria-hidden="true">🌱</span> Samen bespaard</h2>
+  <p class="savings-money"><strong data-count="{{ saved.total.euros }}">€ {{ saved.total.euros|nl }}</strong> aan benzine</p>
+  <p class="savings-total"><strong data-count="{{ saved.total.co2 }}">{{ saved.total.co2|nl }} kg CO₂</strong> · <span data-count="{{ saved.total.liters }}">{{ saved.total.liters|nl }} liter benzine</span> · <span data-count="{{ saved.total.km }}">{{ saved.total.km|nl }} km</span></p>
   <table class="scoreboard">
-    <thead><tr><th></th><th>Auto thuisgelaten</th><th>Benzine</th><th>CO₂</th></tr></thead>
+    <thead><tr><th></th><th>Auto thuis</th><th>Benzine</th><th>Bespaard</th><th>CO₂</th></tr></thead>
     <tbody>
     {% for u in users %}
       {% set s = saved.per_user[u.id] %}
-      <tr><td>{{ u.name }}</td><td>{{ s.rides }}×</td><td>{{ s.liters|nl }} l</td><td>{{ s.co2|nl }} kg</td></tr>
+      <tr><td>{{ u.name }}</td><td data-count="{{ s.rides }}">{{ s.rides }}×</td><td data-count="{{ s.liters }}">{{ s.liters|nl }} l</td><td class="money" data-count="{{ s.euros }}">€ {{ s.euros|nl }}</td><td data-count="{{ s.co2 }}">{{ s.co2|nl }} kg</td></tr>
     {% endfor %}
     </tbody>
   </table>
-  <p class="muted minor">Elke keer dat je meerijdt, blijft je eigen auto thuis. Uitgaande van {{ saved.km_per_ride|nl }} km per rit (heen en terug), een verbruik van 1 op {{ saved.km_per_liter|nl }} en 2,3 kg CO₂ per liter benzine.{% if since %} Vanaf {{ short(since) }}.{% endif %}</p>
+  <p class="muted minor">Elke keer dat je meerijdt, blijft je eigen auto thuis. Uitgaande van {{ saved.km_per_ride|nl }} km per rit (heen en terug), een verbruik van 1 op {{ saved.km_per_liter|nl }}, € {{ saved.fuel_price|nl(2) }} per liter en 2,3 kg CO₂ per liter benzine.{% if since %} Vanaf {{ short(since) }}.{% endif %}</p>
 </section>
 {% endif %}
 <a class="card cal-link" href="{{ url_for('calendar_page') }}"><span>📅</span><span><strong>Ritten in je eigen agenda</strong><br><small class="muted">Google, Outlook of iPhone. Synchroniseert vanzelf.</small></span><span class="cal-arrow">›</span></a>

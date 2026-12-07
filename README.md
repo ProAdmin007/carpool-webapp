@@ -160,7 +160,7 @@ docker compose cp carpool:/data/backup.sqlite3 ./backup.sqlite3
 
 Voorbeeld: Anna rijdt met Bas en Chris. Daarna rijdt Bas of Chris (allebei 0 keer gereden), en daarna de ander. Rijden Bas en Chris tussendoor met z'n tweeën, dan telt dat ook als een keer rijden.
 
-**Samen bespaard:** onder de stand staat hoeveel benzine en CO₂ jullie besparen, in totaal en per persoon. Elke keer dat iemand meerijdt, blijft zijn eigen auto thuis. De beheerder vult onder **Instellingen → Besparing** de afstand per rit (heen en terug) en het verbruik in (standaard 140 km en 1 op 20). De app rekent met 2,3 kg CO₂ per liter benzine.
+**Samen bespaard:** onder de stand staat hoeveel benzine, geld en CO₂ jullie besparen, in totaal en per persoon. Elke keer dat iemand meerijdt, blijft zijn eigen auto thuis. De beheerder vult onder **Instellingen → Besparing** de afstand per rit (heen en terug), het verbruik en de benzineprijs in (standaard 140 km, 1 op 20 en € 1,95 per liter). De app rekent met 2,3 kg CO₂ per liter benzine.
 
 **Voor een collega invullen:** vergeten in te vullen? Onder "Gaan naar kantoor" kan iedereen via **Aanpassen voor een collega** een ander op *Gaat* of *Gaat niet* zetten. Bij de naam staat dan "· door …", de collega ziet bovenaan wie het aanpaste (en krijgt een melding) en kan het zelf terugzetten. Het staat ook in het auditlog.
 
