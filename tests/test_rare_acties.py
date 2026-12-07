@@ -58,7 +58,7 @@ def fresh():
     with A.app.app_context():
         A.init_db()
         db = A.db()
-        for t in ('ride_passengers', 'rides', 'attendance', 'seen_plan', 'feedback', 'audit_log', 'extra_days', 'attendance_set_by', 'push_subscriptions', 'push_known', 'push_sent', 'cal_fetches', 'milestones', 'users'):
+        for t in ('ride_passengers', 'rides', 'attendance', 'seen_plan', 'feedback', 'audit_log', 'extra_days', 'attendance_set_by', 'push_subscriptions', 'push_known', 'push_sent', 'cal_fetches', 'milestones', 'swap_requests', 'driver_overrides', 'users'):
             db.execute(f'DELETE FROM {t}')
         db.execute("DELETE FROM settings WHERE key != 'weekdays'")
         db.execute("UPDATE settings SET value='0,3' WHERE key='weekdays'")

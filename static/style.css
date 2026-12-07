@@ -442,3 +442,40 @@ details[open]>:not(summary){animation:drop .25s ease both}
 .yr-share{text-align:center;margin:20px 0 10px}
 @media (prefers-reduced-motion:reduce){.js .yr-slide:not(.inview){opacity:1;transform:none}}
 .js .milestone:not(.show){display:none}
+
+/* ── Uitleg bij de keuze, ruilen, vakantie, stand per maand ── */
+.why{margin:8px 0 0;font-size:13px}
+.why summary{cursor:pointer;color:var(--accent-text);font-weight:700;list-style:none;display:inline-block}
+.why summary::-webkit-details-marker{display:none}
+.why summary::before{content:'ⓘ ';font-weight:400}
+.why ul{margin:6px 0 0;padding:10px 12px 10px 28px;border-radius:10px;background:var(--soft-2);color:var(--text-2);line-height:1.45}
+.why li{margin:2px 0}
+.next-ride .why{margin:0 0 10px}
+.swap{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0 0;padding:10px 12px;border-radius:12px;
+  background:var(--blue);color:var(--text);font-size:13px}
+.swap form{margin:0}
+.swap-ask{animation:swap-pulse 2s ease-in-out 3}
+@keyframes swap-pulse{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--blue-text) 25%,transparent)}}
+.swap-take{padding:8px 14px;font-size:13px}
+.swap-ask-form{margin:8px 0 0}
+.next-ride .swap,.next-ride .swap-ask-form{margin:0 0 12px}
+.vacation{margin-top:-4px}
+.vacation summary{border-color:var(--border);color:var(--text-2)}
+.vacation .extra-body{border-color:var(--border)}
+.vacation-form{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+.vacation-form label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:var(--text-2)}
+.vacation-form button{grid-column:1/-1}
+.month-title{font-size:13px;margin:18px 0 8px}
+.months{display:grid;gap:12px}
+.month-row{display:grid;grid-template-columns:110px 1fr;gap:10px;align-items:start}
+.month-name{font-size:13px;font-weight:750;text-transform:capitalize}
+.month-name small{display:block;font-weight:500;text-transform:none}
+.month-bars{display:grid;gap:4px}
+.mb{display:grid;grid-template-columns:62px 1fr 18px;gap:8px;align-items:center;font-size:12px}
+.mb-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2)}
+.mb-track{height:8px;border-radius:6px;background:var(--neutral);overflow:hidden}
+.mb-fill{display:block;height:100%;width:0;border-radius:6px;transition:width .9s cubic-bezier(.2,.8,.2,1)}
+.mb-fill.p0{background:#108e77}.mb-fill.p1{background:#5b8def}.mb-fill.p2{background:#f2b134}
+.mb-fill.p3{background:#ef6f5e}.mb-fill.p4{background:#b57bea}.mb-fill.p5{background:#2bb596}
+.mb-n{text-align:right;font-weight:800;color:var(--text)}
+@media(max-width:440px){.month-row{grid-template-columns:1fr}.month-name small{display:inline;margin-left:4px}}

@@ -162,6 +162,14 @@ Voorbeeld: Anna rijdt met Bas en Chris. Daarna rijdt Bas of Chris (allebei 0 kee
 
 **Samen bespaard:** onder de stand staat hoeveel benzine, geld en CO₂ jullie besparen, in totaal en per persoon. Elke keer dat iemand meerijdt, blijft zijn eigen auto thuis. De beheerder vult onder **Instellingen → Besparing** de afstand per rit (heen en terug), het verbruik en de benzineprijs in (standaard 140 km, 1 op 20 en € 1,95 per liter). De app rekent met 2,3 kg CO₂ per liter benzine. Eronder staat de besparing in iets wat je je kunt voorstellen: hoeveel bomen die CO₂ in een jaar opnemen, hoe vaak je naar Parijs en terug had kunnen rijden en hoeveel cappuccino's je van het bespaarde geld kunt kopen.
 
+**Waarom rijdt deze persoon?** Bij de volgende rit en bij elke geplande dag staat **Waarom …?**. Tik erop voor de uitleg, bijvoorbeeld: "Ruben reed de vorige rit en slaat deze over: nooit twee keer achter elkaar. Dus rijdt Marit." of "Laura heeft het minst vaak gereden (Laura 3×, Marit 4×)."
+
+**Ruilen:** kun je niet rijden op een dag waarop jij gepland staat, tik dan op **🔁 Kun je niet rijden? Vraag of iemand wil ruilen**. Collega's die die dag ook gaan, zien het bovenaan (en krijgen een melding) en kunnen met **Ik neem het over** de rit overnemen. De stand blijft eerlijk: wie overneemt, heeft daarna een rit meer en is later een keer minder vaak aan de beurt. Gaat degene die overnam toch niet, dan plant de app gewoon opnieuw.
+
+**Vakantie of een tijdje weg:** via **🏖️ Vakantie of een tijdje weg?** meld je je in één keer af voor alle carpooldagen in een periode (tot 120 dagen). Per dag kun je daarna altijd nog Ja kiezen.
+
+**Stand per maand:** onder **Hoe wordt dit bepaald?** staat per maand hoe vaak iedereen reed, met balkjes.
+
 **Mijlpalen:** bij 10, 25, 50 … ritten samen, 100, 250, 500 … kg CO₂, € 100, € 250 … en 1.000, 2.500 … km verschijnt bovenaan de planning een week lang een banner met confetti. Wie meldingen aan heeft, krijgt een feestelijke melding. Mijlpalen die al bereikt waren toen deze functie erbij kwam, krijgen geen melding.
 
 **Jaaroverzicht:** onderaan de planning staat het **Jaaroverzicht** (in december en januari extra opvallend). Het laat het hele jaar zien: aantal ritten, kilometers, euro's en CO₂, de chauffeur van het jaar, de vaste meerijder, het beste duo, de drukste maand, de langste reeks weken op rij en jouw eigen jaar. Met **Deel ons carpooljaar** deel je een samenvatting, bijvoorbeeld in de groepsapp. Het overzicht telt alle afgeronde ritten van dat jaar met minstens één meerijder, ook die van vóór de startdatum van de telling.
@@ -195,6 +203,7 @@ Onderaan de planning staat **🔔 Meldingen op je telefoon**. Daar zet je per ap
 - de avond ervoor vanaf 19:00: wie er morgen rijdt, of de vraag of je morgen gaat als je dat nog niet hebt ingevuld;
 - na de rit vanaf 17:30: de vraag wie er gereden heeft, als dat nog niet is ingevuld;
 - als een collega een extra dag toevoegt, of jou aan- of afmeldt voor een dag;
+- als een collega die dag een ruil zoekt;
 - als jullie samen een mijlpaal bereiken.
 
 Wat je zelf aanpast, krijg je niet nog eens als melding. Elke melding wordt maar één keer gestuurd.
@@ -214,8 +223,8 @@ Iedereen kan via **💬 Feedback** een bericht sturen. Op de planning staat dat 
 De beheerder vindt onder **Instellingen → 📋 Auditlog bekijken** wie wat heeft gedaan en wanneer. Je kunt filteren op persoon (of "Niet ingelogd") en op soort.
 
 - **Inloggen:** ingelogd, mislukte pogingen (met de naam die werd geprobeerd), blokkades en uitloggen.
-- **Ritten:** rit afgerond (wie reed, wie reed mee), ongedaan gemaakt, niet gereden.
-- **Aanwezigheid:** Ja/Nee per dag.
+- **Ritten:** rit afgerond (wie reed, wie reed mee), ongedaan gemaakt, niet gereden, ruil gevraagd, ingetrokken of overgenomen.
+- **Aanwezigheid:** Ja/Nee per dag, afgemeld voor een periode.
 - **Instellingen:** carpooldagen, startdatum van de telling, besparing, feestdagen, plaats voor het weer, collega toegevoegd, wachtwoord van een collega gereset.
 - **Account:** eigen wachtwoord gewijzigd, nieuwe agendalink, meldingen aan- of uitgezet, wachtwoord gereset via `reset_wachtwoord.py`.
 - **Feedback:** verstuurd, afgehandeld of heropend.

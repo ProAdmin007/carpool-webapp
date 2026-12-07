@@ -36,6 +36,13 @@
   <small>Ga je mee? Tik hier om het in te vullen.</small></span>
 </a>
 {% endfor %}
+{% for day in swap_asks %}
+<a class="notice info" href="{{ url_for('index', week=week_of(day.date)) }}#day-{{ day.iso }}">
+  <span class="notice-icon">🔁</span>
+  <span><strong>{{ names.get(day.swap, 'Een collega') }} zoekt iemand die {{ day.label|lower }} rijdt.</strong><br>
+  <small>Kun jij? Tik hier om de rit over te nemen.</small></span>
+</a>
+{% endfor %}
 <div class="notice info push-prompt" id="push-prompt" hidden>
   <span class="notice-icon">🔔</span>
   <a class="push-prompt-text" href="{{ url_for('notifications_page') }}"><strong>Meldingen aanzetten ›</strong> <span class="muted">weet wanneer jij rijdt</span></a>
@@ -80,6 +87,40 @@
   {%- else %}<span class="pill ask">Invullen</span>{% endif -%}
 {% endmacro %}
 
+{% macro why_block(day) %}
+  {#- Waarom deze chauffeur? Inklapbaar, zodat het de kaart niet vol maakt. -#}
+  {%- if day.why and day.driver and not day.done %}
+  <details class="why"><summary>Waarom {{ 'jij' if day.driver == me.id else names[day.driver] }}?</summary>
+    <ul>{% for line in day.why %}<li>{{ line }}</li>{% endfor %}</ul>
+  </details>
+  {%- endif %}
+{% endmacro %}
+{% macro swap_block(day, top=false) %}
+  {#- Ruilen: de chauffeur vraagt het, een collega die ook gaat neemt het over. -#}
+  {%- if day.driver and not day.done and not day.past %}
+  {% set going_ids = day.present|map(attribute='id')|list %}
+  {% if day.swap and day.swap == me.id %}
+  <div class="swap swap-mine"><span>🔁 Je zoekt iemand die wil ruilen.</span>
+    <form method="post" action="{{ url_for('swap_cancel', ride_date=day.iso) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">{% if top %}<input type="hidden" name="from" value="top">{% else %}<input type="hidden" name="week" value="{{ offset }}">{% endif %}
+      <button class="linkbtn">Intrekken</button>
+    </form></div>
+  {% elif day.swap and me.id in going_ids %}
+  <div class="swap swap-ask"><span>🔁 <strong>{{ names[day.swap] }}</strong> zoekt iemand die wil rijden.</span>
+    <form method="post" action="{{ url_for('swap_take', ride_date=day.iso) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">{% if top %}<input type="hidden" name="from" value="top">{% else %}<input type="hidden" name="week" value="{{ offset }}">{% endif %}
+      <button class="primary swap-take">Ik neem het over</button>
+    </form></div>
+  {% elif day.swap %}
+  <div class="swap"><span>🔁 {{ names[day.swap] }} zoekt iemand die wil ruilen.</span></div>
+  {% elif day.driver == me.id and day.passengers %}
+  <form method="post" action="{{ url_for('swap_ask', ride_date=day.iso) }}" class="swap-ask-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">{% if top %}<input type="hidden" name="from" value="top">{% else %}<input type="hidden" name="week" value="{{ offset }}">{% endif %}
+    <button class="linkbtn">🔁 Kun je niet rijden? Vraag of iemand wil ruilen</button>
+  </form>
+  {% endif %}
+  {%- endif %}
+{% endmacro %}
 {% if milestones %}
 <section class="card milestone" data-milestone="{{ milestones|map(attribute='key')|join(',') }}">
   <button type="button" class="push-dismiss milestone-close" aria-label="Sluiten">×</button>
@@ -113,6 +154,8 @@
     <span class="weather-icon" aria-hidden="true">{{ weather.emoji }}</span> <strong>{{ weather.temp }}°</strong> {{ weather.text }}{% if weather.rain is not none and weather.rain >= 30 %} · ☔ {{ weather.rain }}% kans op regen{% endif %} <span class="muted">om 8:00</span>
   </p>{% endif %}
   {% if nr.driver %}<div class="road" aria-hidden="true"><span class="road-car">🚗</span></div>{% endif %}
+  {{ why_block(nr) }}
+  {{ swap_block(nr, top=true) }}
   {% if nr.can_confirm %}
   <a class="primary full next-btn" href="#day-{{ nr.iso }}">Rit afronden: wie reed er?</a>
   {% else %}
@@ -173,6 +216,19 @@
       {% endfor %}
     </ul>
     {% endif %}
+  </div>
+</details>
+
+<details class="extra-day vacation" id="vakantie">
+  <summary>🏖️ Vakantie of een tijdje weg?</summary>
+  <div class="extra-body">
+    <p class="muted minor">Je staat dan in één keer op "gaat niet" voor alle carpooldagen in die periode. Per dag kun je altijd nog Ja kiezen.</p>
+    <form method="post" action="{{ url_for('vacation') }}" class="vacation-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Van<input type="date" name="from" required min="{{ today.isoformat() }}" max="{{ max_extra }}"></label>
+      <label>Tot en met<input type="date" name="to" required min="{{ today.isoformat() }}" max="{{ max_extra }}"></label>
+      <button class="primary">Afmelden voor deze dagen</button>
+    </form>
   </div>
 </details>
 
@@ -329,6 +385,8 @@
         <div class="driver-name">{% if day.driver %}{{ names[day.driver] }}{% if me.id == day.driver %} (jij){% endif %}{% else %}Nog niet bekend{% endif %}</div>
       </div>
     </div>
+    {{ why_block(day) }}
+    {{ swap_block(day) }}
     {% endif %}
 
     <div class="members">
@@ -398,6 +456,21 @@
     {% endfor %}
     </tbody>
   </table>
+  {% if monthly %}
+  <h3 class="month-title">Gereden per maand</h3>
+  <div class="months">
+    {% for m in monthly %}
+    <div class="month-row">
+      <span class="month-name">{{ m.label }} <small class="muted">{{ m.rides }} {{ 'rit' if m.rides == 1 else 'ritten' }}</small></span>
+      <div class="month-bars">
+        {% for u in users %}
+        <span class="mb"><span class="mb-name">{{ u.name }}</span><span class="mb-track"><span class="mb-fill p{{ loop.index0 % 6 }}" data-pct="{{ m.pct[u.id] }}"></span></span><span class="mb-n">{{ m.drives[u.id] }}</span></span>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
   <div class="muted minor how">
     <p><strong>We rijden om de beurt.</strong> Van wie er die dag gaat, rijdt degene die het minst vaak heeft gereden, maar nooit twee keer achter elkaar.</p>
     <p>Hoeveel mensen er meegaan maakt niet uit. Ga je niet mee, dan gebeurt er niets.</p>
@@ -454,6 +527,7 @@
 })();
 // "Extra dag": na een foutmelding (#extra-day) staat het formulier meteen open.
 if (location.hash === "#extra-day") document.getElementById("extra-day").open = true;
+if (location.hash === "#vakantie") document.getElementById("vakantie").open = true;
 // Wie rijdt, kan niet ook meerijden: vinkje bij de chauffeur automatisch uitzetten.
 document.querySelectorAll('.finish-form').forEach(function (form) {
   function sync() {

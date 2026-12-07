@@ -181,6 +181,19 @@ def init_db():
           reached_at TEXT NOT NULL,
           announced INTEGER NOT NULL DEFAULT 0
         );
+        -- Chauffeur vraagt of iemand wil ruilen (één open verzoek per dag).
+        CREATE TABLE IF NOT EXISTS swap_requests (
+          ride_date TEXT PRIMARY KEY,
+          requested_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at TEXT NOT NULL
+        );
+        -- Rit overgenomen: deze collega rijdt die dag in plaats van wie gepland stond.
+        CREATE TABLE IF NOT EXISTS driver_overrides (
+          ride_date TEXT PRIMARY KEY,
+          driver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          took_from INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          created_at TEXT NOT NULL
+        );
         INSERT OR IGNORE INTO settings(key, value) VALUES ('weekdays', '0,3');
     ''')
     cols = {r['name'] for r in db().execute('PRAGMA table_info(seen_plan)')}
@@ -431,7 +444,7 @@ def monday(d):
 
 
 def short(d):
-    return f'{d.day} {MONTHS[d.month][:3]}'
+    return f'{d.day} {MONTHS[d.month][:3] if d.month != 3 else "mrt"}'   # Nederlandse afkorting: mrt
 
 
 def ride_history():
@@ -484,11 +497,34 @@ class Ledger:
         for p in passengers:
             self.rides_along[p] += 1
 
-    def pick(self, present):
+    def pick(self, present, explain=False):
         # Nooit twee keer achter elkaar: wie de vorige rit reed, valt af als er een ander is.
         candidates = [u for u in present if u['id'] != self.prev_driver] or present
         # Minst vaak gereden eerst; bij gelijkstand wie het langst niet reed.
-        return min(candidates, key=lambda u: (self.drives[u['id']], self.last[u['id']], u['id']))['id']
+        chosen = min(candidates, key=lambda u: (self.drives[u['id']], self.last[u['id']], u['id']))['id']
+        return (chosen, self.why(present, candidates, chosen)) if explain else chosen
+
+    def why(self, present, candidates, chosen):
+        """Waarom deze chauffeur? Een paar korte zinnen voor in de app."""
+        name = {u['id']: u['name'] for u in present}
+        cands = [u['id'] for u in candidates]
+        lines = []
+        if self.prev_driver in name and self.prev_driver not in cands:
+            lines.append(f'{name[self.prev_driver]} reed de vorige rit en slaat deze over: nooit twee keer achter elkaar.')
+        if len(cands) == 1:
+            lines.append(f'Dus rijdt {name[chosen]}.')
+            return lines
+        counts = ', '.join(f'{name[u]} {self.drives[u]}×' for u in sorted(cands, key=lambda u: (self.drives[u], name[u])))
+        tied = [u for u in cands if self.drives[u] == self.drives[chosen]]
+        if len(tied) == 1:
+            lines.append(f'{name[chosen]} heeft het minst vaak gereden ({counts}).')
+        else:
+            last = self.last[chosen]
+            when = f'op {short(date.fromisoformat(last))}' if last != '0000-00-00' else 'nog nooit'
+            others = ' en '.join(name[u] for u in tied if u != chosen)
+            lines.append(f'{name[chosen]} en {others} hebben even vaak gereden ({counts}). '
+                         f'Dan rijdt wie het langst niet reed: {name[chosen]} reed {when}.')
+        return lines
 
 
 def plan_for(end):
@@ -513,7 +549,10 @@ def plan_for(end):
     set_by = defaultdict(dict)   # datum -> {collega: (door wie, wanneer)}, door een ander ingevuld
     for r in db().execute('SELECT ride_date, user_id, set_by, set_at FROM attendance_set_by'):
         set_by[r['ride_date']][r['user_id']] = (r['set_by'], r['set_at'])
-    first =min([date.fromisoformat(d) for d in rides] + [monday(today) - timedelta(weeks=1)])
+    swaps = {r['ride_date']: r['requested_by'] for r in db().execute('SELECT ride_date, requested_by FROM swap_requests')}
+    overrides = {r['ride_date']: (r['driver_id'], r['took_from'])
+                 for r in db().execute('SELECT ride_date, driver_id, took_from FROM driver_overrides')}
+    first = min([date.fromisoformat(d) for d in rides] + [monday(today) - timedelta(weeks=1)])
     days = []
     d = first
     while d <= end:
@@ -542,13 +581,43 @@ def plan_for(end):
             else:
                 # Gaat er maar één persoon, dan is er geen carpool: geen chauffeur, telt niet mee.
                 info['solo'] = len(present) == 1
-                info['driver'] = ledger.pick(present) if len(present) > 1 else None
+                info['driver'], info['why'] = ledger.pick(present, explain=True) if len(present) > 1 else (None, [])
+                # Overgenomen via een ruil (zolang die collega nog gaat): die rijdt. De stand blijft
+                # eerlijk, want wie overneemt heeft daarna een rit meer en is later minder vaak aan de beurt.
+                taker, took_from = overrides.get(iso, (None, None))
+                if info['driver'] is not None and taker in {u['id'] for u in present} and taker != info['driver']:
+                    giver = took_from if took_from in by_id else info['driver']
+                    info['driver'], info['taken_from'] = taker, giver
+                    info['why'] = [f"{by_id[taker]['name']} neemt deze rit over van {by_id[giver]['name']}."]
+                info['swap'] = swaps.get(iso) if swaps.get(iso) == info['driver'] else None
                 info['passengers'] = [u for u in present if u['id'] != info['driver']] if info['driver'] else []
                 if info['driver'] is not None and d >= today:
                     ledger.add(iso, info['driver'], [u['id'] for u in info['passengers']])
             days.append(info)
         d += timedelta(days=1)
     return days
+
+
+def monthly_stand(users):
+    """Hoe vaak iedereen per maand reed (alleen ritten die meetellen): nieuwste maand bovenaan."""
+    since = count_from()
+    ids = {u['id'] for u in users}
+    months = defaultdict(lambda: {'drives': Counter(), 'rides': 0})
+    for iso, ride in ride_history().items():
+        if iso >= since and ride['driver'] in ids and any(p != ride['driver'] for p in ride['passengers']):
+            m = months[iso[:7]]
+            m['drives'][ride['driver']] += 1
+            m['rides'] += 1
+    top = max([n for m in months.values() for n in m['drives'].values()] or [1])
+    this_year = date.today().year
+    out = []
+    for key in sorted(months, reverse=True):
+        y, mo = int(key[:4]), int(key[5:])
+        label = MONTHS[mo] + ('' if y == this_year else f' {y}')
+        out.append({'key': key, 'label': label, 'rides': months[key]['rides'],
+                    'drives': {u['id']: months[key]['drives'][u['id']] for u in users},
+                    'pct': {u['id']: round(100 * months[key]['drives'][u['id']] / top) for u in users}})
+    return out
 
 
 def stats():
@@ -807,6 +876,10 @@ AUDIT_ACTIONS = {   # actie: (categorie, omschrijving)
     'no_ride': ('Ritten', 'Niet gereden'),
     'extra_day_add': ('Ritten', 'Extra dag toegevoegd'),
     'extra_day_remove': ('Ritten', 'Extra dag verwijderd'),
+    'swap_ask': ('Ritten', 'Ruil gevraagd'),
+    'swap_cancel': ('Ritten', 'Ruilverzoek ingetrokken'),
+    'swap_take': ('Ritten', 'Rit overgenomen'),
+    'vacation': ('Aanwezigheid', 'Afwezig voor een periode'),
     'settings_days': ('Instellingen', 'Carpooldagen gewijzigd'),
     'settings_count_from': ('Instellingen', 'Startdatum telling gewijzigd'),
     'settings_savings': ('Instellingen', 'Afstand, verbruik en benzineprijs gewijzigd'),
@@ -962,10 +1035,13 @@ def index():
     set_for_me = [d for d in coming if me in d['set_by']]
     # Nieuwe extra dagen van een ander waarop jij nog niet hebt gereageerd.
     extra_invites = [d for d in coming if d['extra'] and d['extra_by'] != me and me not in d['responses']]
+    # Een collega zoekt een ruil op een dag waarop jij ook gaat.
+    swap_asks = [d for d in coming if d.get('swap') and d['swap'] != me and me in {u['id'] for u in d['present']}]
     ledger = stats()
     saved = savings(ledger)
     next_ride = coming[0] if coming else None
     return render_template('index.html', days=display, users=users, extra_invites=extra_invites,
+                           swap_asks=swap_asks, monthly=monthly_stand(users),
                            set_for_me=set_for_me,
                            upcoming_extra=[d for d in coming if d['extra']],
                            max_extra=(today + timedelta(days=365)).isoformat(),
@@ -1222,6 +1298,105 @@ def remove_extra_day(ride_date):
     audit('extra_day_remove', fmt(d))
     flash(f'{fmt(d)} is verwijderd.', 'success')
     return redirect(url_for('index', week=request.form.get('week', 0)))
+
+
+MAX_VACATION_DAYS = 120
+
+
+@app.post('/vakantie')
+@login_required
+def vacation():
+    """In één keer afmelden voor alle carpooldagen in een periode (vakantie, cursus, ziek)."""
+    today = date.today()
+    try:
+        start = date.fromisoformat(request.form.get('from', ''))
+        end = date.fromisoformat(request.form.get('to', '') or request.form.get('from', ''))
+    except ValueError:
+        flash('Kies een begin- en einddatum.', 'error')
+        return redirect(url_for('index') + '#vakantie')
+    if start < today or end < start or end > today + timedelta(days=365) or (end - start).days >= MAX_VACATION_DAYS:
+        flash(f'Kies een periode vanaf vandaag, binnen een jaar en korter dan {MAX_VACATION_DAYS} dagen.', 'error')
+        return redirect(url_for('index') + '#vakantie')
+    me = g.user['id']
+    days = [d for d in plan_for(end) if start <= d['date'] <= end and not d['done']]
+    for d in days:
+        db().execute('INSERT INTO attendance(user_id,ride_date,going) VALUES (?,?,0) '
+                     'ON CONFLICT(user_id,ride_date) DO UPDATE SET going=0', (me, d['iso']))
+        db().execute('DELETE FROM attendance_set_by WHERE ride_date=? AND user_id=?', (d['iso'], me))
+        db().execute('DELETE FROM swap_requests WHERE ride_date=? AND requested_by=?', (d['iso'], me))
+        db().execute('DELETE FROM driver_overrides WHERE ride_date=? AND driver_id=?', (d['iso'], me))
+    db().commit()
+    period = fmt(start) if start == end else f'{fmt(start)} t/m {fmt(end).lower()}'
+    audit('vacation', f"{period}: {len(days)} {'dag' if len(days) == 1 else 'dagen'}")
+    if days:
+        flash(f"Je bent afgemeld voor {len(days)} {'carpooldag' if len(days) == 1 else 'carpooldagen'} "
+              f"({period.lower()}). Per dag kun je altijd nog Ja kiezen.", 'success')
+    else:
+        flash(f'Er vallen geen carpooldagen in {period.lower()}.', 'success')
+    week = (monday(start) - monday(today)).days // 7
+    return redirect(url_for('index', week=week))
+
+
+def swap_day(ride_date):
+    """De geplande dag voor een ruil: alleen vandaag of later en nog niet afgerond."""
+    d = valid_day(ride_date)
+    if d < date.today():
+        abort(400, 'Een rit uit het verleden kun je niet meer ruilen.')
+    day = next((x for x in plan_for(d) if x['iso'] == ride_date), None)
+    if not day or day['done']:
+        abort(400, 'Deze rit is al afgerond.')
+    return d, day
+
+
+@app.post('/ruil/<ride_date>/vragen')
+@login_required
+def swap_ask(ride_date):
+    d, day = swap_day(ride_date)
+    if day['driver'] != g.user['id']:
+        abort(403, 'Alleen wie gepland staat als chauffeur kan een ruil vragen.')
+    if not day['passengers']:
+        abort(400, 'Er rijdt niemand mee, dus er valt niets te ruilen.')
+    db().execute('INSERT OR REPLACE INTO swap_requests(ride_date,requested_by,created_at) VALUES (?,?,?)',
+                 (ride_date, g.user['id'], datetime.now().isoformat(timespec='seconds')))
+    db().commit()
+    audit('swap_ask', fmt(d))
+    flash(f'Je collega\'s zien dat je iemand zoekt die {fmt(d).lower()} rijdt (en krijgen een melding).', 'success')
+    return back_to(ride_date)
+
+
+@app.post('/ruil/<ride_date>/intrekken')
+@login_required
+def swap_cancel(ride_date):
+    d = valid_day(ride_date)
+    row = db().execute('SELECT requested_by FROM swap_requests WHERE ride_date=?', (ride_date,)).fetchone()
+    if row and (row['requested_by'] == g.user['id'] or g.user['is_admin']):
+        db().execute('DELETE FROM swap_requests WHERE ride_date=?', (ride_date,))
+        db().commit()
+        audit('swap_cancel', fmt(d))
+        flash('Ruilverzoek ingetrokken.', 'success')
+    return back_to(ride_date)
+
+
+@app.post('/ruil/<ride_date>/overnemen')
+@login_required
+def swap_take(ride_date):
+    d, day = swap_day(ride_date)
+    me = g.user['id']
+    if not day.get('swap') or day['swap'] == me:
+        flash('Er is (niet meer) iemand die voor deze dag een ruil zoekt.', 'error')
+        return back_to(ride_date)
+    if me not in {u['id'] for u in day['present']}:
+        abort(400, 'Zet jezelf eerst op "Ik ga" om deze rit over te nemen.')
+    giver = day['swap']
+    db().execute('INSERT OR REPLACE INTO driver_overrides(ride_date,driver_id,took_from,created_at) VALUES (?,?,?,?)',
+                 (ride_date, me, giver, datetime.now().isoformat(timespec='seconds')))
+    db().execute('DELETE FROM swap_requests WHERE ride_date=?', (ride_date,))
+    db().commit()
+    name = {u['id']: u['name'] for u in all_users()}.get(giver, 'je collega')
+    audit('swap_take', f'{fmt(d)}: van {name}')
+    flash(f'Jij rijdt nu op {fmt(d).lower()} in plaats van {name}. {name} krijgt een melding. '
+          'Later ben je daardoor een keer minder vaak aan de beurt.', 'success')
+    return back_to(ride_date)
 
 
 @app.post('/undo/<ride_date>')
@@ -1762,6 +1937,21 @@ def collect_notifications(now, actors=()):
                    'body': 'Ga je mee? Tik om het in te vullen.'}
             out.append((uid, dict(msg, url=f"/#day-{d['iso']}", tag=f"extra-{d['iso']}")))
             mark(uid, 'uitnodiging', d['iso'])
+
+    # 3b. Een collega zoekt iemand die wil ruilen (iedereen die die dag ook gaat)
+    swap_at = {r['ride_date']: r['created_at'] for r in db().execute('SELECT ride_date, created_at FROM swap_requests')}
+    for d in upcoming:
+        asker = d.get('swap')
+        if not asker:
+            continue
+        kind = f"ruil:{swap_at.get(d['iso'], '')}"
+        for u in d['present']:
+            if u['id'] == asker or u['id'] not in subscribed or (u['id'], kind, d['iso']) in sent_keys:
+                continue
+            out.append((u['id'], {'title': f"🔁 {names.get(asker, 'Een collega')} zoekt iemand die {d['label'].lower()} rijdt",
+                                  'body': 'Kun jij? Tik om de rit over te nemen.', 'url': f"/#day-{d['iso']}",
+                                  'tag': f"ruil-{d['iso']}"}))
+            mark(u['id'], kind, d['iso'])
 
     # 4. De avond ervoor: wie rijdt er morgen?
     tomorrow = by_iso.get((today + timedelta(days=1)).isoformat())
