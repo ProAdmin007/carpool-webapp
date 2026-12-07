@@ -176,21 +176,24 @@ def test_weer_instellen_en_tonen():
     hours = {f'{TODAY + timedelta(days=i)}T08:00': (61, 6.4, 70) for i in range(16)}
     A.weer._cache[(52.0908, 5.1222)] = (time.time(), hours)
     page = text(anna.get('/'))
-    assert 'class="weather"' in page and '6°' in page and 'lichte regen' in page and '70% kans op regen' in page
+    assert 'class="weather wx-rain"' in page and '6°' in page and 'lichte regen' in page and '70% kans op regen' in page
     assert 'Utrecht' in text(anna.get('/settings'))
     with A.app.app_context():
         w = A.weather_for(TODAY + timedelta(days=1))
         assert A.weather_short(w) == '🌦️ 6° · lichte regen · ☔ 70%'
         assert A.weather_for(TODAY + timedelta(days=40)) is None, 'te ver weg'
     post(anna, '/settings', action='weather', place='')
-    assert 'class="weather"' not in text(anna.get('/'))
+    assert 'class="weather' not in text(anna.get('/'))
     assert 'Plaats voor het weer gewijzigd' in text(anna.get('/audit'))
 
 
 def test_weer_onbekende_code_en_geen_data():
     A.weer._cache[(1.0, 2.0)] = (time.time(), {f'{TODAY}T08:00': (42, 10.0, None), f'{TODAY}T09:00': (None, None, None)})
     w = A.weer.forecast(1.0, 2.0, TODAY)
-    assert w['emoji'] == '🌡️' and w['temp'] == 10 and w['rain'] is None
+    assert w['emoji'] == '🌡️' and w['temp'] == 10 and w['rain'] is None and w['kind'] == 'cloud'
+    kinds = {c: A.weer.kind(c) for c in (0, 1, 2, 3, 45, 53, 61, 66, 73, 81, 86, 95, 99)}
+    assert kinds == {0: 'sun', 1: 'sun', 2: 'partly', 3: 'cloud', 45: 'fog', 53: 'rain', 61: 'rain', 66: 'rain',
+                     73: 'snow', 81: 'rain', 86: 'snow', 95: 'storm', 99: 'storm'}
     assert A.weer.forecast(1.0, 2.0, TODAY, hour=9) is None
     assert A.weer.forecast(1.0, 2.0, TODAY + timedelta(days=1)) is None
 

@@ -313,9 +313,90 @@ details[open]>:not(summary){animation:drop .25s ease both}
 .milestone li{margin:2px 0}
 .milestone-close{position:absolute;top:10px;right:10px}
 @keyframes trophy{from{transform:scale(0) rotate(-30deg)}to{transform:none}}
-.weather{margin:-6px 0 10px;font-size:14px;color:var(--text)}
-.weather-icon{display:inline-block;font-size:18px;animation:float 3s ease-in-out infinite}
+/* Weer: een klein geanimeerd tafereel achter de regel, per soort weer. */
+.weather{position:relative;overflow:hidden;isolation:isolate;margin:-4px 0 12px;padding:9px 12px;border-radius:12px;
+  font-size:14px;color:var(--text);background:var(--wx-bg,var(--neutral))}
+.weather-icon{position:relative;display:inline-block;font-size:19px;vertical-align:-2px;animation:float 3s ease-in-out infinite}
 @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+.wx-fx{position:absolute;inset:0;z-index:-1;pointer-events:none}
+.wx-fx i{position:absolute;display:block;opacity:0}
+.wx-sun{--wx-bg:linear-gradient(100deg,color-mix(in srgb,#f2b134 30%,var(--surface)),color-mix(in srgb,#f2b134 8%,var(--surface)))}
+.wx-partly{--wx-bg:linear-gradient(100deg,color-mix(in srgb,#f2b134 22%,var(--surface)),color-mix(in srgb,#9fb3c8 18%,var(--surface)))}
+.wx-cloud{--wx-bg:linear-gradient(100deg,color-mix(in srgb,#9fb3c8 30%,var(--surface)),color-mix(in srgb,#9fb3c8 12%,var(--surface)))}
+.wx-fog{--wx-bg:color-mix(in srgb,#b8c2c9 30%,var(--surface))}
+.wx-rain{--wx-bg:linear-gradient(100deg,color-mix(in srgb,#5b8def 26%,var(--surface)),color-mix(in srgb,#5b8def 10%,var(--surface)))}
+.wx-snow{--wx-bg:linear-gradient(100deg,color-mix(in srgb,#a9d4f5 34%,var(--surface)),color-mix(in srgb,#a9d4f5 14%,var(--surface)))}
+.wx-storm{--wx-bg:linear-gradient(100deg,color-mix(in srgb,#4a4f7a 40%,var(--surface)),color-mix(in srgb,#4a4f7a 18%,var(--surface)))}
+
+/* Zon: stralen die langzaam draaien achter het icoon. */
+.wx-sun .wx-fx::before,.wx-partly .wx-fx::before{content:'';position:absolute;left:-28px;top:50%;width:100px;height:100px;margin-top:-50px;border-radius:50%;
+  background:repeating-conic-gradient(color-mix(in srgb,#f2b134 45%,transparent) 0 8deg,transparent 8deg 24deg);
+  -webkit-mask:radial-gradient(circle,#000 20%,transparent 68%);mask:radial-gradient(circle,#000 20%,transparent 68%);
+  animation:wx-spin 18s linear infinite}
+.wx-sun .weather-icon{animation:wx-glow 3s ease-in-out infinite}
+@keyframes wx-spin{to{transform:rotate(360deg)}}
+@keyframes wx-glow{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+
+/* Wolken: zachte vlekken die voorbijdrijven. */
+.wx-cloud .wx-fx i:nth-child(-n+4),.wx-partly .wx-fx i:nth-child(-n+2){opacity:1;width:70px;height:22px;border-radius:20px;
+  background:color-mix(in srgb,var(--surface) 75%,transparent);filter:blur(1px);animation:wx-drift 16s linear infinite}
+.wx-cloud .wx-fx i:nth-child(1),.wx-partly .wx-fx i:nth-child(1){top:4px;animation-delay:-2s}
+.wx-cloud .wx-fx i:nth-child(2),.wx-partly .wx-fx i:nth-child(2){top:20px;animation-delay:-9s;animation-duration:21s}
+.wx-cloud .wx-fx i:nth-child(3){top:10px;animation-delay:-5s;animation-duration:25s}
+.wx-cloud .wx-fx i:nth-child(4){top:24px;animation-delay:-13s}
+@keyframes wx-drift{from{left:-80px}to{left:100%}}
+
+/* Mist: banen die heen en weer schuiven. */
+.wx-fog .wx-fx i:nth-child(-n+3){opacity:.7;left:-20%;width:140%;height:9px;border-radius:9px;
+  background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--surface) 85%,transparent),transparent);
+  filter:blur(2px);animation:wx-fog 7s ease-in-out infinite alternate}
+.wx-fog .wx-fx i:nth-child(1){top:6px}
+.wx-fog .wx-fx i:nth-child(2){top:17px;animation-direction:alternate-reverse}
+.wx-fog .wx-fx i:nth-child(3){top:28px;animation-duration:9s}
+@keyframes wx-fog{from{transform:translateX(-12%)}to{transform:translateX(12%)}}
+
+/* Regen en onweer: vallende druppels. */
+.wx-rain .wx-fx i,.wx-storm .wx-fx i{top:-14px;width:2px;height:13px;border-radius:2px;opacity:.75;
+  background:linear-gradient(transparent,color-mix(in srgb,#2f5fc4 85%,transparent));transform:rotate(12deg);animation:wx-rain .9s linear infinite}
+@keyframes wx-rain{to{transform:translate(-8px,70px) rotate(12deg)}}
+
+/* Sneeuw: vlokjes die dwarrelen. */
+.wx-snow .wx-fx i{top:-8px;width:5px;height:5px;border-radius:50%;opacity:.9;background:#fff;
+  box-shadow:0 0 0 1px color-mix(in srgb,#5b8def 45%,transparent),0 0 4px color-mix(in srgb,#5b8def 50%,transparent);animation:wx-snow 4.5s linear infinite}
+@keyframes wx-snow{0%{transform:translate(0,0)}25%{transform:translate(6px,14px)}50%{transform:translate(-4px,30px)}75%{transform:translate(5px,46px)}100%{transform:translate(0,64px)}}
+
+/* Verdeling van druppels en vlokken over de breedte, elk met een eigen ritme. */
+.wx-rain .wx-fx i:nth-child(1),.wx-storm .wx-fx i:nth-child(1),.wx-snow .wx-fx i:nth-child(1){left:4%;animation-delay:-.1s}
+.wx-rain .wx-fx i:nth-child(2),.wx-storm .wx-fx i:nth-child(2),.wx-snow .wx-fx i:nth-child(2){left:11%;animation-delay:-.55s;animation-duration:1.05s}
+.wx-rain .wx-fx i:nth-child(3),.wx-storm .wx-fx i:nth-child(3),.wx-snow .wx-fx i:nth-child(3){left:18%;animation-delay:-.3s}
+.wx-rain .wx-fx i:nth-child(4),.wx-storm .wx-fx i:nth-child(4),.wx-snow .wx-fx i:nth-child(4){left:25%;animation-delay:-.8s;animation-duration:.8s}
+.wx-rain .wx-fx i:nth-child(5),.wx-storm .wx-fx i:nth-child(5),.wx-snow .wx-fx i:nth-child(5){left:32%;animation-delay:-.2s;animation-duration:1.1s}
+.wx-rain .wx-fx i:nth-child(6),.wx-storm .wx-fx i:nth-child(6),.wx-snow .wx-fx i:nth-child(6){left:39%;animation-delay:-.65s}
+.wx-rain .wx-fx i:nth-child(7),.wx-storm .wx-fx i:nth-child(7),.wx-snow .wx-fx i:nth-child(7){left:46%;animation-delay:-.4s;animation-duration:.95s}
+.wx-rain .wx-fx i:nth-child(8),.wx-storm .wx-fx i:nth-child(8),.wx-snow .wx-fx i:nth-child(8){left:53%;animation-delay:-.05s}
+.wx-rain .wx-fx i:nth-child(9),.wx-storm .wx-fx i:nth-child(9),.wx-snow .wx-fx i:nth-child(9){left:60%;animation-delay:-.75s;animation-duration:1.15s}
+.wx-rain .wx-fx i:nth-child(10),.wx-storm .wx-fx i:nth-child(10),.wx-snow .wx-fx i:nth-child(10){left:67%;animation-delay:-.35s}
+.wx-rain .wx-fx i:nth-child(11),.wx-storm .wx-fx i:nth-child(11),.wx-snow .wx-fx i:nth-child(11){left:74%;animation-delay:-.6s;animation-duration:.85s}
+.wx-rain .wx-fx i:nth-child(12),.wx-storm .wx-fx i:nth-child(12),.wx-snow .wx-fx i:nth-child(12){left:81%;animation-delay:-.15s}
+.wx-rain .wx-fx i:nth-child(13),.wx-storm .wx-fx i:nth-child(13),.wx-snow .wx-fx i:nth-child(13){left:88%;animation-delay:-.45s;animation-duration:1s}
+.wx-rain .wx-fx i:nth-child(14),.wx-storm .wx-fx i:nth-child(14),.wx-snow .wx-fx i:nth-child(14){left:95%;animation-delay:-.9s}
+.wx-snow .wx-fx i:nth-child(odd){width:4px;height:4px;animation-duration:5.5s}
+.wx-snow .wx-fx i:nth-child(3n){animation-duration:3.8s}
+
+/* Onweer: af en toe een bliksemflits, en het icoon schrikt mee. */
+.wx-storm .wx-fx::after{content:'';position:absolute;inset:0;background:#fff;opacity:0;animation:wx-flash 5s linear infinite}
+.wx-storm .weather-icon{animation:wx-shake 5s linear infinite}
+@keyframes wx-flash{0%,88%,92%,96%,100%{opacity:0}89%,94%{opacity:.75}}
+@keyframes wx-shake{0%,88%,100%{transform:none}89%{transform:translateX(-2px) rotate(-6deg)}91%{transform:translateX(2px) rotate(5deg)}93%{transform:none}}
+
+/* Regenachtig: het icoon wiebelt een beetje, sneeuw: zachtjes draaien. */
+.wx-rain .weather-icon{animation:wx-bob 1.8s ease-in-out infinite}
+.wx-snow .weather-icon{animation:wx-sway 4s ease-in-out infinite}
+@keyframes wx-bob{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-2px) rotate(-4deg)}}
+@keyframes wx-sway{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(8deg)}}
+
+/* Minder beweging: geen vallende of drijvende deeltjes, alleen de kleur van het weer. */
+@media (prefers-reduced-motion:reduce){.wx-fx{display:none}}
 .done-check.holiday{background:var(--warn);font-size:14px}
 .holiday-card small{color:var(--warn-text)}
 .tangible{list-style:none;margin:2px 0 12px;padding:0;display:grid;gap:6px}

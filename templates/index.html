@@ -108,7 +108,10 @@
     {% set missing = users|rejectattr('id', 'in', nr.responses.keys()|list)|map(attribute='name')|list %}
     {% if missing %}<span class="muted"> · nog niet ingevuld: {{ missing|join(', ') }}</span>{% endif %}
   </p>
-  {% if weather %}<p class="weather" title="Verwachting om 8:00 in {{ weather.place }}"><span class="weather-icon" aria-hidden="true">{{ weather.emoji }}</span> <strong>{{ weather.temp }}°</strong> {{ weather.text }}{% if weather.rain is not none and weather.rain >= 30 %} · ☔ {{ weather.rain }}% kans op regen{% endif %} <span class="muted">om 8:00</span></p>{% endif %}
+  {% if weather %}<p class="weather wx-{{ weather.kind }}" title="Verwachting om 8:00 in {{ weather.place }}">
+    <span class="wx-fx" aria-hidden="true">{% for _ in range(14) %}<i></i>{% endfor %}</span>
+    <span class="weather-icon" aria-hidden="true">{{ weather.emoji }}</span> <strong>{{ weather.temp }}°</strong> {{ weather.text }}{% if weather.rain is not none and weather.rain >= 30 %} · ☔ {{ weather.rain }}% kans op regen{% endif %} <span class="muted">om 8:00</span>
+  </p>{% endif %}
   {% if nr.driver %}<div class="road" aria-hidden="true"><span class="road-car">🚗</span></div>{% endif %}
   {% if nr.can_confirm %}
   <a class="primary full next-btn" href="#day-{{ nr.iso }}">Rit afronden: wie reed er?</a>

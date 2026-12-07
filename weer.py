@@ -34,6 +34,25 @@ CODES = {
     95: ('⛈️', 'onweer'), 96: ('⛈️', 'onweer met hagel'), 99: ('⛈️', 'zwaar onweer met hagel'),
 }
 
+def kind(code):
+    """Soort weer voor de animatie: sun, partly, cloud, fog, rain, snow of storm."""
+    if code in (0, 1):
+        return 'sun'
+    if code == 2:
+        return 'partly'
+    if code == 3:
+        return 'cloud'
+    if code in (45, 48):
+        return 'fog'
+    if code in (71, 73, 75, 77, 85, 86):
+        return 'snow'
+    if code >= 95:
+        return 'storm'
+    if 51 <= code <= 82:
+        return 'rain'
+    return 'cloud'
+
+
 _cache = {}        # (lat, lon) -> (opgehaald op, {'YYYY-MM-DDTHH:00': (code, temp, regenkans)})
 _tried = {}        # (lat, lon) -> laatste poging
 _lock = threading.Lock()
@@ -101,4 +120,4 @@ def forecast(lat, lon, day, hour=DEPART_HOUR, wait=False):
         return None
     code, temp, rain = slot
     emoji, text = CODES.get(int(code), ('🌡️', 'weer onbekend'))
-    return {'emoji': emoji, 'text': text, 'temp': round(temp), 'rain': rain}
+    return {'emoji': emoji, 'text': text, 'temp': round(temp), 'rain': rain, 'kind': kind(int(code))}
